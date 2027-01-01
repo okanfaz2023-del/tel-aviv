@@ -70,6 +70,26 @@ When it starts something, it takes that part so nobody else works on it, and get
 - **friends ask me first:** nothing goes in until the owner clicks **add it**. This is how every project starts.
 - **friends add freely:** finished work goes straight in, for when everyone is building at once. Big deletes and rewrites still wait for the owner.
 
+## Build a Roblox game together
+
+Everyone gets **their own copy of the game** in Roblox Studio, so nobody steps on anyone. Scripts and things built in Studio both travel through the project, so they're claimed, shared, approved and undone the same way.
+
+**You need:** Roblox Studio connected to your Claude or Codex. In Studio open **Assistant**, then **... > Manage MCP Servers**, turn on **Enable Studio as MCP server**, and pick your app under **Quick connect**. You don't need Rojo or Team Create.
+
+1. Say *"open our game in Studio"*. Your copy opens with everyone's latest scripts and parts.
+2. Build. Say what you want, like *"make a tower by the bridge"*. Small parts are best: one person on the tower, one on the bridge.
+3. When it's done it's saved and shared. Others get it with *"get the latest in Studio"*.
+4. **Owner only:** open the real game in Studio and say *"put it in the real game"*. You see what will change and click **put it in**. It's never published for you, and a copy of whatever it replaces is kept on your computer.
+
+**Already have a game?** Scripts need to be files in the project, with a `default.project.json` that says where each folder goes. For maps that only exist in Studio, the owner opens the real game and says *"save Workspace/Map/Town from the real game into the project"*. This only reads the game.
+
+**Good to know**
+
+- Don't give friends edit access to the real game on Roblox. That would let them go around Tel Aviv.
+- Two people's versions of the same built part can't be mixed. You're asked whose to keep.
+- Terrain, and settings such as lighting, aren't carried over. Neither are links from one saved part to something outside it.
+- Studio uses a lot of memory, and a job opens its own Studio window while it runs.
+
 ## Update it
 
 When there's a new version, the window shows **new version ready. update**. Click it once. The window closes and comes back on the new version. Then restart Claude and Codex.

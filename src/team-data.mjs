@@ -66,7 +66,7 @@ export async function teamData(repo) {
   // Two people on the same file: both of them see it here.
   const mine = computers[me.toLowerCase()]?.changing || [];
   for (const c of Object.values(computers)) {
-    const same = c.login === me || Date.now() - new Date(c.seen) > 7 * 86400000 ? [] : overlap(mine, c.changing || []), key = repo + "~" + c.login, state = same.join("|");
+    const same = c.login === me || Date.now() - new Date(c.seen) > 7 * 86400000 ? [] : overlap(mine, c.changing || [], true), key = repo + "~" + c.login, state = same.join("|");
     if (same.length && hidden[key] !== state)
       needs.push({ key, kind: "problem", state, at: c.seen, text: "You and " + nick(c.login) + " are changing the same " + (same.length === 1 ? "file" : "files"), detail: same.slice(0, 4).join(", ") + (same.length > 4 ? " and " + (same.length - 4) + " more" : "") + ". Nothing is lost. Ask them who should finish first.", say: "" });
   }

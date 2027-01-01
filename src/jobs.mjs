@@ -108,12 +108,46 @@ export async function shareComputer(repo, have, changing) {
 }
 
 const slash = (x) => x.replaceAll("\\", "/");
-const area = (x) => slash(x).toLowerCase().replace(/^\.?\/+|\/+$|\/?\*+$/g, "").trim();
-export const overlap = (a, b) =>
-  a.filter((x) => b.some((y) => {
-    const p = area(x), q = area(y);
-    return p && q && (p === q || p.startsWith(q + "/") || q.startsWith(p + "/"));
-  }));
+// AIs write a part of the project in many ways: src, ./src/, src/*.lua, **/*.lua, or . for all of it.
+// A real file name is taken as it is. In anything else, {a,b} and [ab] count as "could be anything".
+function parts(x, real) {
+  const out = [];
+  let t = slash(String(x)).slice(0, 1000).trim().toLowerCase();
+  if (!real) t = t.replace(/\{[^{}]*\}|\[[^[\]]*\]/g, "*");
+  for (const s of t.split("/")) if (s === "..") out.pop(); else if (s && s !== ".") out.push(/^\*{2,}$/.test(s) ? "**" : s);
+  // *.lua without a folder means every one of them, wherever it is.
+  return !real && out.length === 1 && /[*?]/.test(out[0]) ? ["**", ...out] : out;
+}
+// Whether two patterns could mean the same thing. "any" is the piece that stands for any number of others.
+function fits(p, q, any, same, end) {
+  let next = [];
+  for (let i = p.length; i >= 0; i--) {
+    const row = [];
+    for (let j = q.length; j >= 0; j--)
+      row[j] = i === p.length || j === q.length ? end(p.slice(i), q.slice(j)) : p[i] === any || q[j] === any ? next[j] || row[j + 1] : same(p[i], q[j]) && next[j + 1];
+    next = row;
+  }
+  return next[0];
+}
+const sameName = (p, q) => p === q || fits(p, q, "*", (a, b) => a === b || a === "?" || b === "?", (a, b) => /^\**$/.test(a + b));
+const ending = (x) => /\.(?!v?\d+$)[a-z0-9]{1,8}$/.exec(x?.at(-1) || "")?.[0];
+function meet(x, y, real) {
+  const p = parts(x, real), q = parts(y), kinds = [ending(p), ending(q)];
+  // What's left over is something inside the other one. A real file has nothing inside it,
+  // and a .md file is never one of the .lua files.
+  const inside = (rest) => !rest.length || rest.every((s) => s === "**") || (!real && !(rest[0] === "**" && kinds[0] && kinds[1] && kinds[0] !== kinds[1]));
+  return fits(p, q, "**", sameName, (a, b) => (b.length ? inside(b) : !a.length || real || inside(a)));
+}
+// Which of these are also covered by the others. "real" means the first ones are files that exist.
+export const overlap = (a, b, real) => a.filter((x) => b.some((y) => meet(x, y, real)));
+export const called = (x) => (parts(x).every((s) => /^\*+$/.test(s)) ? "the whole project" : x);
+// A full path only makes sense on this computer, so the rest of the team gets it from the project folder.
+const within = (root, areas) => areas.map((x) => {
+  if (!isAbsolute(x) || /^[\\/](?![\\/])/.test(x)) return x;
+  const r = slash(relative(root, x));
+  need(!r.startsWith("..") && !isAbsolute(r), x + " isn't in this project.");
+  return r || ".";
+});
 
 // Everything somebody is working on right now.
 export async function busy(repo) {
@@ -135,17 +169,17 @@ export async function busy(repo) {
 const clash = (rows, areas, mine) => rows.filter((r) => r.kind !== "unfinished" && !r.quiet && !mine(r) && overlap(areas, r.areas).length);
 // Files inside these parts that someone else is halfway through changing.
 function halfway(rows, areas, mine) {
-  const found = rows.filter((r) => r.kind === "unfinished" && !mine(r)).map((r) => ({ who: r.name || r.who, files: overlap(r.areas, areas) })).filter((r) => r.files.length);
-  const whole = found.flatMap((r) => r.files.filter((f) => areas.some((a) => area(a) === area(f))).map((f) => r.who + " is changing " + f));
+  const found = rows.filter((r) => r.kind === "unfinished" && !mine(r)).map((r) => ({ who: r.name || r.who, files: overlap(r.areas, areas, true) })).filter((r) => r.files.length);
+  const whole = found.flatMap((r) => r.files.filter((f) => areas.some((a) => parts(a, true).join("/") === parts(f, true).join("/"))).map((f) => r.who + " is changing " + f));
   need(!whole.length, whole.join("; ") + " right now. Wait until they've shared it, or ask them.");
   return found;
 }
-const clashText = (rows) => rows.map((r) => r.who + " has " + r.areas.join(", ") + ' ("' + r.title + '")').join("; ");
+const clashText = (rows) => rows.map((r) => r.who + " has " + r.areas.map(called).join(", ") + ' ("' + r.title + '")').join("; ");
 
 export async function claim(path, { title, areas }) {
-  const { repo } = await project(path);
+  const { root, repo } = await project(path);
   const who = await gh.me();
-  const data = { title: text(title, "a title", 150, true), areas: texts(areas, "areas") };
+  const data = { title: text(title, "a title", 150, true), areas: within(root, texts(areas, "areas")) };
   need(data.areas.length, "Say which folders or files this covers.");
   const mine = (r) => r.who === who || r.from === who;
   const rows = await busy(repo), taken = clash(rows, data.areas, mine);
@@ -192,7 +226,7 @@ export async function send(path, input) {
     instructions: text(input.instructions, "instructions", 20000, true),
     done_when: text(input.done_when, "what finished looks like", 2000, true),
     background: texts(input.background, "background"), tried: texts(input.tried, "tried"),
-    areas: texts(input.areas, "areas"), avoid: texts(input.avoid, "avoid"),
+    areas: within(root, texts(input.areas, "areas")), avoid: texts(input.avoid, "avoid"),
     tools: texts(input.tools, "tools"), apps: texts(input.apps, "apps"), differences: texts(input.differences, "differences"),
   };
   need(draft.areas.length, "Say which folders or files the job covers, so nobody else works on them.");
@@ -224,9 +258,11 @@ export async function send(path, input) {
   need(base, "This project has no saved version yet. Share your work once first.");
   const branch = await mainBranch(root);
   const main = await fetchRef(root, "refs/heads/" + branch);
-  const shot = await snapshot(root, { base, extra, leaveOut: texts(input.leave_out, "leave_out"), message: "Work sent with Tel Aviv job " + id });
-  const common = await git(root, ["merge-base", main, shot.commit], { ok: [0, 1] });
-  const bad = await checkOutgoing(root, common || main, shot.commit);
+  const now = await snapshot(root, { base, extra, leaveOut: texts(input.leave_out, "leave_out"), message: "Work sent with Tel Aviv job " + id });
+  // Sent as one version on top of what the team already has. See remember in git.mjs.
+  const common = (await git(root, ["merge-base", main, now.commit], { ok: [0, 1] })) || main;
+  const shot = { ...now, commit: await git(root, ["commit-tree", now.tree, "-p", common, "-m", "Work sent with Tel Aviv job " + id]) };
+  const bad = await checkOutgoing(root, common, shot.commit);
   need(!bad.length, "Not sent, because these files shouldn't go to GitHub: " + bad.join("; ") + ". Remove them, or list them in leave_out if the job doesn't need them.");
   const job = { v: 1, id, from, to: to.login, ai, ...draft, commit: shot.commit, files: shot.extra, created: new Date().toISOString() };
   need(jobBody(job).length < 64000, "The job is too long for GitHub. Shorten the instructions.");

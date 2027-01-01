@@ -2,7 +2,7 @@
 import { existsSync } from "node:fs";
 import { need, wait, newId, place, folder, config, readJson, writeJson, saveProject, hide, Problem } from "./util.mjs";
 import * as gh from "./github.mjs";
-import { git, isSha, mainBranch, fetchRef, combine, changed, pushNew, hub, project, repoUrl, repoName } from "./git.mjs";
+import { git, isSha, mainBranch, fetchRef, combine, changed, pushNew, startOf, hub, project, repoUrl, repoName } from "./git.mjs";
 import { label, pack, unpack, busy, overlap } from "./jobs.mjs";
 
 // ---- The real project and the team copy
@@ -80,7 +80,7 @@ export async function secure(root, repo) {
   const now = await git(root, ["rev-parse", "refs/tel-aviv/real"]);
   let next = main;
   if ((await git(root, ["merge-base", "--is-ancestor", now, main], { ok: [0, 1], raw: true })).code) {
-    const both = await combine(root, now, main, last || undefined);
+    const both = await combine(root, now, main, (await startOf(root, now, main, last ? [last] : [])) || last || undefined);
     if (!both.tree) return note("held", "the real project has changes of its own in " + both.clashes.join(", "));
     next = both.tree === (await git(root, ["rev-parse", now + "^{tree}"])) ? now : await git(root, ["commit-tree", both.tree, "-p", now, "-p", main, "-m", "Approved work from the team"]);
   }
@@ -218,7 +218,7 @@ export async function decide(root, repo, { number, sha, yes }) {
   const files = await changed(root, await git(root, ["merge-base", await fetchRef(root, "refs/heads/" + branch), sha]), sha);
   const refused = await merge(root, repo, number, sha, branch);
   need(!refused, "GitHub didn't allow it: " + refused);
-  for (const r of await busy(repo)) if (r.kind === "claim" && r.who === p.user.login && overlap(files, r.areas).length) await gh.editIssue(repo, r.number, { state: "closed" }).catch(() => {});
+  for (const r of await busy(repo)) if (r.kind === "claim" && r.who === p.user.login && overlap(files, r.areas, true).length) await gh.editIssue(repo, r.number, { state: "closed" }).catch(() => {});
   return p.title + " is in the project now";
 }
 

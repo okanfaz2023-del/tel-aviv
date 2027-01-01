@@ -4,8 +4,8 @@ import { dirname, isAbsolute, join } from "node:path";
 import { homedir } from "node:os";
 import { need, newId, saveProject, folder, readJson, writeJson, place, Problem } from "./util.mjs";
 import * as gh from "./github.mjs";
-import { git, project, repoName, repoUrl, mainBranch, fetchRef, snapshot, checkOutgoing, pushNew, combine, moveFiles, changed, keepMine } from "./git.mjs";
-import { busy, claim, release, look, overlap, readComputers, stateOf, states, unpack, label, setState, shareComputer } from "./jobs.mjs";
+import { git, project, repoName, repoUrl, mainBranch, fetchRef, snapshot, checkOutgoing, pushNew, combine, moveFiles, changed, keepMine, remember, startOf } from "./git.mjs";
+import { busy, claim, release, look, overlap, called, readComputers, stateOf, states, unpack, label, setState, shareComputer } from "./jobs.mjs";
 import { abilities } from "./tools.mjs";
 import { putIn, putBack, calm, isTeam } from "./guard.mjs";
 
@@ -130,16 +130,16 @@ export async function shareWork(path, { title, summary, add_to_main = true, leav
   const main = await fetchRef(root, "refs/heads/" + branch);
   const base = await git(root, ["rev-parse", "HEAD"]);
   const now = await snapshot(root, { base, leaveOut: leave_out, message: title });
-  const both = await combine(root, main, now.commit);
+  const both = await combine(root, main, now.commit, await startOf(root, base, main));
   need(both.tree, "Someone else changed the same lines, so nothing was shared. Files that clash: " + both.clashes.join(", ") + ". Use get_latest, which gives both versions so they can be combined, then share again.");
-  const commit = await git(root, ["commit-tree", both.tree, "-p", main, "-p", now.commit, "-m", title]);
+  const commit = await git(root, ["commit-tree", both.tree, "-p", main, "-m", title]);
   const files = await changed(root, main, commit);
   need(files.length, "There's nothing new to share.");
   const bad = await checkOutgoing(root, main, commit);
   need(!bad.length, "Not shared, because these files shouldn't go to GitHub: " + bad.join("; ") + ". Remove them or list them in leave_out.");
   const others = (await busy(repo)).filter((r) => r.who !== me && r.from !== me);
-  const stepping = others.filter((r) => !r.quiet && overlap(files, r.areas).length), owned = stepping.filter((r) => r.kind !== "unfinished");
-  need(!add_to_main || !owned.length, "Not added to the project. " + owned.map((r) => r.who + " is working on " + r.areas.join(", ")).join("; ") + ". Share it without adding it, or wait for them.");
+  const stepping = others.filter((r) => !r.quiet && overlap(files, r.areas, true).length), owned = stepping.filter((r) => r.kind !== "unfinished");
+  need(!add_to_main || !owned.length, "Not added to the project. " + owned.map((r) => r.who + " is working on " + r.areas.map(called).join(", ")).join("; ") + ". Share it without adding it, or wait for them.");
   // Work shared earlier that is part of this one doesn't need to wait on its own any more.
   const tree = await git(root, ["rev-parse", commit + "^{tree}"]), inside = [];
   let pull = null, sha = commit;
@@ -147,11 +147,15 @@ export async function shareWork(path, { title, summary, add_to_main = true, leav
     if (p.merged_at || p.state === "closed" || p.user.login !== me || !p.head.ref.startsWith("tel-aviv/" + me.toLowerCase() + "/")) continue;
     const old = await fetchRef(root, "refs/heads/" + p.head.ref);
     if (!pull && (await git(root, ["rev-parse", old + "^{tree}"])) === tree) [pull, sha] = [p, old];
-    else if ((await combine(root, commit, old)).tree === tree) inside.push(p);
+    else {
+      const from = await git(root, ["rev-parse", "-q", "--verify", "refs/tel-aviv/sent/" + old], { ok: [0, 1] });
+      if ((await combine(root, commit, old)).tree === tree || (from && (await combine(root, commit, old, from)).tree === tree)) inside.push(p);
+    }
   }
   if (!pull) {
     const head = "tel-aviv/" + me.toLowerCase() + "/" + newId();
     await pushNew(root, commit, head);
+    await remember(root, commit, base);
     pull = await gh.addPull(repo, { title: title + (inside.length ? " (with " + inside.map((p) => p.title).join(", ") + ")" : ""), body: summary || "", head, base: branch });
   }
   for (const p of inside) await gh.closePull(repo, p.number).catch(() => {});
@@ -162,7 +166,7 @@ export async function shareWork(path, { title, summary, add_to_main = true, leav
   if (r.refused) return { ...out, note: "It's shared on its own branch, but GitHub didn't let it into the project: " + r.refused + " Tell the user." };
   out.added_to_main = true;
   // Finished parts are free for others straight away, and this folder moves on with the team.
-  for (const r of await busy(repo)) if (r.kind === "claim" && r.who === me && overlap(files, r.areas).length) await release(path, r.number).catch(() => {});
+  for (const r of await busy(repo)) if (r.kind === "claim" && r.who === me && overlap(files, r.areas, true).length) await release(path, r.number).catch(() => {});
   const latest = await getLatest(path).catch((e) => ({ note: e.message }));
   if (latest.note || latest.clash) out.note = "It was added, but this folder couldn't move to the latest version yet. " + (latest.note || latest.message);
   return out;
@@ -195,10 +199,11 @@ export async function getLatest(path, { combined = [], version } = {}) {
   const head = await git(root, ["rev-parse", "HEAD"]);
   if (main === head) return { already_latest: true };
   const now = await snapshot(root, { base: head, message: "Before getting the latest version" });
-  let both = await combine(root, now.commit, main);
+  const from = await startOf(root, head, main);
+  let both = await combine(root, now.commit, main, from);
   // The AI or the person put both versions together in their own file, so theirs is the one to keep.
   const done = version === main ? both.clashes.filter((f) => combined.includes(f)) : [];
-  if (!both.tree && done.length === both.clashes.length) both = await combine(root, now.commit, await keepMine(root, main, now.commit, done));
+  if (!both.tree && done.length === both.clashes.length) both = await combine(root, now.commit, await keepMine(root, main, now.commit, done), from);
   if (!both.tree) {
     const open = both.clashes.filter((f) => !done.includes(f)), dir = folder("results", "team-" + main.slice(0, 12)), there = [];
     for (const f of open) if (await git(root, ["ls-tree", "--name-only", main, "--", ":(literal,top)" + f])) there.push(f);

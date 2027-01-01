@@ -142,7 +142,8 @@ export async function openApps(job) {
   if (process.env.TEL_AVIV_TEST_API) return [];
   const names = [...new Set([...(job.apps || []), ...(job.tools || [])])];
   const opened = [];
-  for (const key of knownApps.filter((k) => names.some((n) => same(k, n)))) {
+  // Roblox Studio is opened with a copy of the game made for the job. See studio.mjs.
+  for (const key of knownApps.filter((k) => k !== "Roblox Studio" && names.some((n) => same(k, n)))) {
     const exe = first(known[key].exe());
     if (!exe) continue;
     const running = (await run("tasklist.exe", ["/FO", "CSV", "/NH"])).out.toLowerCase().includes('"' + known[key].process.toLowerCase());

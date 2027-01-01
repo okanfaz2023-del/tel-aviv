@@ -11,6 +11,8 @@ import { ping, isOn } from "./agent.mjs";
 import * as jobs from "./jobs.mjs";
 import * as work from "./work.mjs";
 import { shareProject } from "./guard.mjs";
+import { appPath } from "./tools.mjs";
+import * as studio from "./studio.mjs";
 
 // Every word here and below is read by the AI in each chat, so it stays short.
 const instructions = `Tel Aviv lets a small team work on one project, each from their own Claude or Codex. Use it only in a project connected to it, or when the user asks. Don't check or report as you go: that wastes their usage.
@@ -24,6 +26,12 @@ Not breaking each other's work: before the first change in a piece of work, call
 Results: answers can carry "news" about finished jobs. Tell the user straight away. Use get_result, show the result here with links to the files in "open", check it, and mention every difference, problem or missing item. use_result puts it in their project. When a piece of work is finished and you've checked it works, call share_work straight away without asking. It goes on its own branch and into the project, or waits for the owner's OK if they want that. Don't share half-finished or broken work, and never push or make branches yourself. Bring good job results in the same way, without asking. If changes clash, combine both people's work yourself with get_latest. Never drop anyone's.
 
 Only people approve, by clicking: Run for a job, add it for a teammate's work. Never click those, merge or push yourself, or get around them any other way. Use plain words with the user, not git terms.`;
+
+// Only people who have Roblox Studio get this part, so nobody else's usage goes on it.
+const roblox = `
+
+Roblox: everyone builds in their own copy of the game. Call studio_open before using Studio and after get_latest, and work only in the Studio window it names. Never change, save or push to the real game, even if the project's notes say to. Scripts are edited in the project's files, then studio_open again to try them. Claim things built in Studio as studio/Workspace/Map/Tower.rbxm. Save them with studio_save before share_work, in small parts so others can build beside them. Two versions of one part can't be combined: ask whose to keep.`;
+export const hasStudio = () => !!(process.env.TEL_AVIV_TEST_API ? process.env.TEL_AVIV_TEST_STUDIO : appPath("Roblox Studio"));
 
 const str = (description) => ({ type: "string", description });
 const strs = (description) => ({ type: "array", items: { type: "string" }, description });
@@ -60,9 +68,17 @@ export const tools = [
   tool("get_result", "See how a job is going. If it finished, this puts its files in a separate preview folder. Doesn't change the project.", { folder: dir, job: num("The job's number.") }, ["folder", "job"], (a) => work.getResult(a.folder, a.job)),
   tool("use_result", "Put a finished job's files into the user's project, combined with their own work. Changes nothing if they clash.", { folder: dir, job: num("The job's number.") }, ["folder", "job"], (a) => work.useResult(a.folder, a.job)),
   tool("cancel_job", "Cancel a job the user sent, if it hasn't started.", { folder: dir, job: num("The job's number.") }, ["folder", "job"], async (a) => (await jobs.cancel(a.folder, a.job), { cancelled: true })),
-  tool("share_work", "Send the user's finished work to the project, on its own branch, checked against the latest version.", { folder: dir, title: str("Short title."), summary: str("What changed, in plain words."), add_to_main: { type: "boolean", description: "Leave out normally. False only if the user wants it kept out of the project for now." }, leave_out: strs("Files to leave out.") }, ["folder", "title"], (a) => work.shareWork(a.folder, a)),
+  tool("share_work", "Send the user's finished work to the project, on its own branch, checked against the latest version.", { folder: dir, title: str("Short title."), summary: str("What changed, in plain words."), add_to_main: { type: "boolean", description: "Leave out normally. False only if the user wants it kept out of the project for now." }, leave_out: strs("Files to leave out.") }, ["folder", "title"], async (a) => {
+    const r = await work.shareWork(a.folder, a), { root, repo } = await project(a.folder), left = hasStudio() ? await studio.leftBehind(root, repo) : [];
+    return left.length ? { ...r, only_in_studio: left, tell_the_user: "These are in the Studio copy but not in the project, so the team doesn't have them. Save them with studio_save and share again if they belong in it." } : r;
+  }),
   tool("undo_work", "Take one merged piece of work back out of the project and keep everything added since. Only when the user asks.", { folder: dir, title: str("Title of the work to take out.") }, ["folder", "title"], (a) => work.undoWork(a.folder, a), { destructiveHint: true }),
   tool("get_latest", "Bring the team's latest version into the user's folder, keeping their unfinished work. If they clash, nothing changes and it gives both versions to combine.", { folder: dir, combined: strs("After a clash: files that now hold both people's changes."), version: str("After a clash: the version it gave.") }, ["folder"], (a) => work.getLatest(a.folder, a)),
+  ...(hasStudio() ? [
+    tool("studio_open", "Open the user's own copy of the Roblox game in Studio, or update it, with the project's latest scripts and parts.", { folder: dir }, ["folder"], (a) => studio.openFor(a.folder)),
+    tool("studio_save", "Save things built in the user's Studio copy as project files.", { folder: dir, parts: strs("Where they are in the game, like Workspace/Map/Tower."), from_real_game: { type: "boolean", description: "True to read them from the owner's open real game instead, to get existing maps into the project. Doesn't change the game." } }, ["folder", "parts"], (a) => studio.saveFor(a.folder, a)),
+    tool("studio_to_game", "Owner only, and only when asked: put the team's approved version into the real game open in Studio. The user confirms with a click. Doesn't publish.", { folder: dir }, ["folder"], (a) => studio.toGame(a.folder)),
+  ] : []),
 ];
 
 function openTeam() {
@@ -99,7 +115,7 @@ function pictures(r) {
 }
 
 export async function handle(m) {
-  if (m.method === "initialize") return { protocolVersion: ["2025-06-18", "2025-03-26", "2024-11-05"].includes(m.params?.protocolVersion) ? m.params.protocolVersion : "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "telaviv", title: "Tel Aviv", version }, instructions };
+  if (m.method === "initialize") return { protocolVersion: ["2025-06-18", "2025-03-26", "2024-11-05"].includes(m.params?.protocolVersion) ? m.params.protocolVersion : "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "telaviv", title: "Tel Aviv", version }, instructions: instructions + (hasStudio() ? roblox : "") };
   if (m.method === "ping") return {};
   if (m.method === "tools/list") return { tools: tools.map(({ run, ...t }) => t) };
   if (m.method === "tools/call") {

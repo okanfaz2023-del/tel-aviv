@@ -103,7 +103,7 @@ export class Agent {
     if (files.length)
       for (const r of await busy(repo)) {
         if (r.quiet || r.who.toLowerCase() === me || r.from?.toLowerCase() === me) continue;
-        const same = overlap(files, r.areas).filter((f) => !this.warned.has(r.who + f));
+        const same = overlap(files, r.areas, true).filter((f) => !this.warned.has(r.who + f));
         if (!same.length) continue;
         same.forEach((f) => this.warned.add(r.who + f));
         const who = r.name || r.who;

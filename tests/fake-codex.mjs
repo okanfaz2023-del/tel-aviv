@@ -18,4 +18,12 @@ if (mode !== "blocked") writeFileSync(join(dir, "sounds/door.wav"), Buffer.from(
 if (mode === "picture") writeFileSync(join(dir, "sounds/icon.png"), Buffer.from([137, 80, 78, 71]));
 if (mode === "clash") writeFileSync(join(dir, "src/door.lua"), "theirs\n");
 if (mode === "leak") writeFileSync(join(dir, "sounds/key.txt"), "ghp_" + "a1B2".repeat(9));
-writeFileSync(at("-o"), JSON.stringify(mode === "blocked" ? { status: "blocked", summary: "Blender isn't answering.", missing: [{ what: "Blender add-on", fix: "Turn it on in Blender." }], differences: [] } : { status: "done", summary: "Made the door sound.", missing: [], differences: mode === "different" ? ["The sound is 1 second, not 2."] : [] }));
+// Builds a tower in the Studio copy Tel Aviv opened for the job, and something it forgets to mention.
+const studio = ["build", "forget", "badname"].includes(mode);
+if (studio) {
+  const all = JSON.parse(readFileSync(process.env.FAKE_STUDIO, "utf8")), win = /called "([^"]+)"/.exec(prompt)[1];
+  Object.assign((all.games[win] ||= {}), { "Workspace/Map/Tower": Buffer.from("tower\0").toString("base64"), ...(mode === "forget" ? { "Workspace/Lamp": "AAAA" } : {}) });
+  writeFileSync(process.env.FAKE_STUDIO, JSON.stringify(all));
+}
+const more = JSON.parse(readFileSync(at("--output-schema"), "utf8")).required.includes("studio_parts") ? { studio_parts: studio ? (mode === "badname" ? ["Workspace/Gone"] : ["Workspace/Map", "Workspace/Map/Tower"]) : [] } : {};
+writeFileSync(at("-o"), JSON.stringify(mode === "blocked" ? { ...more, status: "blocked", summary: "Blender isn't answering.", missing: [{ what: "Blender add-on", fix: "Turn it on in Blender." }], differences: [] } : { ...more, status: "done", summary: "Made the door sound.", missing: [], differences: mode === "different" ? ["The sound is 1 second, not 2."] : [] }));

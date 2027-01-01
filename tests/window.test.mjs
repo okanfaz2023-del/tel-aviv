@@ -49,6 +49,8 @@ test("a finished job turns up in the sender's chat by itself, with pictures", as
 });
 
 test("what every chat has to read stays small", async () => {
+  // As on a computer without Roblox Studio. With it, see roblox.test.mjs.
+  process.env.TEL_AVIV_TEST_API ??= "none";
   const { handle, tools } = await import("../src/mcp.mjs");
   const size = (await handle({ method: "initialize" })).instructions.length + JSON.stringify((await handle({ method: "tools/list" })).tools).length;
   assert.ok(size < 10500, "now " + size + " letters");

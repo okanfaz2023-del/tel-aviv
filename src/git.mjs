@@ -124,7 +124,7 @@ export async function unfinished(root, main) {
   if (await git(root, ["cat-file", "-e", main + "^{commit}"]).then(() => false, () => true))
     await git(root, ["fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", await hub(root), "refs/heads/" + (await mainBranch(root))]);
   const now = await git(root, ["--no-optional-locks", "status", "--porcelain", "--no-renames", "-uall", "-z"], { raw: true });
-  const base = await git(root, ["merge-base", "HEAD", main], { ok: [0, 1] });
+  const base = (await startOf(root, "HEAD", main)) || (await git(root, ["merge-base", "HEAD", main], { ok: [0, 1] }));
   const saved = base ? await changed(root, base, "HEAD") : [];
   const names = [...new Set([...list(now.text).map((x) => x.slice(3)), ...saved])].sort().slice(0, 200);
   if (!names.length) return names;
@@ -149,6 +149,20 @@ export async function keepMine(root, main, mine, names) {
     return await git(root, ["commit-tree", await git(root, ["write-tree"], { env }), "-p", main, "-m", "Combined by hand"]);
   } finally {
     rmSync(env.GIT_INDEX_FILE, { force: true });
+  }
+}
+
+// Shared work goes out as one fresh version, without the saves made along the way, because
+// something deleted since (a key, say) would still be readable in them. This computer remembers
+// where it left off, so the same work coming back later isn't mistaken for somebody else's.
+export const remember = (root, sent, head) => git(root, ["update-ref", "refs/tel-aviv/sent/" + sent, head]);
+// The version to compare from, when shared work has reached main but this folder hasn't moved on yet.
+export async function startOf(root, mine, main, known = []) {
+  const sent = new Map((await git(root, ["for-each-ref", "--format=%(refname:lstrip=3) %(objectname)", "refs/tel-aviv/sent/"])).split("\n").filter(Boolean).map((x) => x.split(" ")));
+  if (!sent.size) return;
+  for (const c of (await git(root, ["rev-list", main, "--not", mine, ...known])).split("\n")) {
+    const head = sent.get(c), inside = async (v) => !(await git(root, ["merge-base", "--is-ancestor", head, v], { ok: [0, 1], raw: true })).code;
+    if (head && (await inside(mine))) return (await inside(main)) ? undefined : head;
   }
 }
 
