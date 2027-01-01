@@ -63,6 +63,8 @@ When it starts something, it takes that part so nobody else works on it, and get
 - "How's the job going?"
 - "Undo Sam's shop change."
 
+**More than one project?** Each gets its own tab at the top of the window, with a number when something there needs you.
+
 **The owner picks how it flows**, with the switch beside the project's name:
 
 - **friends ask me first:** nothing goes in until the owner clicks **add it**. This is how every project starts.

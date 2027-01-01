@@ -16,7 +16,7 @@ export function fakeGitHub(people) {
     for await (const c of req) raw += c;
     const body = raw ? JSON.parse(raw) : {};
     const who = (req.headers.authorization || "").replace("Bearer ", "");
-    const url = new URL(req.url, "http://x"), path = url.pathname;
+    const url = new URL(req.url, "http://x"), path = url.pathname.replace("/repos/team/other", "/repos/team/game");
     const send = (x, status = 200) => {
       const text = JSON.stringify(x), etag = '"' + createHash("sha1").update(text).digest("hex") + '"';
       if (req.method === "GET" && req.headers["if-none-match"] === etag) { db.unchanged++; res.writeHead(304); return res.end(); }

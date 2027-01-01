@@ -2,7 +2,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
-import { copyFileSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hub, box, ask, env, job, use } from "./world.mjs";
@@ -30,9 +30,23 @@ test("with no project it says how to start, and a new project shows up by itself
   const w = await until("the window", () => windows(c).team);
   await until("the first steps", () => shown().empty);
   assert.equal(shown().problem, "", "nothing is wrong");
-  copyFileSync(join(box, "jake99", "home", "config.json"), join(home, "config.json"));
+  const c2 = { projects: { "team/game": { folder: join(box, "sam", "game") } }, name: "Sam" };
+  await ask("sam", "connect_project", { name: "Sam" });
+  writeFileSync(join(home, "config.json"), JSON.stringify(c2));
   await until("the project", () => shown().data?.repo === "team/game", 30000);
   assert.equal(shown().empty, false);
+  assert.equal(shown().tabs.length, 1);
+  // A second project gets its own tab, and something waiting there is noticed from this one.
+  c2.projects["team/other"] = c2.projects["team/game"];
+  writeFileSync(join(home, "config.json"), JSON.stringify(c2));
+  const tabs = await until("both tabs, counted", () => { const x = shown().tabs; return x?.length === 2 && x; });
+  assert.deepEqual(tabs.map((x) => [x.name, x.on]), [["game", true], ["other", false]]);
+  const sent = await ask("alice", "send_job", job({ to: "sam", title: "Look here", tools: [], areas: ["other"] }));
+  assert.equal(sent.sent, true, JSON.stringify(sent));
+  await until("the other tab to count it", () => shown().tabs[1].needs === 1 && !shown().tabs[1].on, 30000);
+  press(w, "other");
+  await until("the other project", () => shown().data?.repo === "team/other" && shown().tabs[1].on, 15000);
+  await ask("alice", "cancel_job", { job: sent.job });
   close(w);
   await until("it to close", () => ended(c));
 });

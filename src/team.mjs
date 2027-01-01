@@ -32,10 +32,11 @@ export async function fetchFile(root, m) {
 }
 
 async function main() {
-  let at = 0, note = null, problem = "", status = process.env.TEL_AVIV_PRACTICE ? "practice project. the people are pretend and nothing leaves this PC" : "", data = null, closed = false, fresh = null;
+  let chosen = "", note = null, problem = "", status = process.env.TEL_AVIV_PRACTICE ? "practice project. the people are pretend and nothing leaves this PC" : "", data = null, closed = false, fresh = null;
+  const seen = new Map(); // what each project looked like last, so switching is instant
   const file = join(folder("tmp"), "team-" + newId() + ".json");
   const calm = () => (data?.safe?.state === "safe" ? "your real project is locked. only you can change it" : "on. jobs can reach you while this window is open");
-  const draw = () => !closed && writeJson(file, { data, problem, status: status || calm(), note, update: fresh, empty: !current() });
+  const draw = () => !closed && writeJson(file, { data, problem, status: status || calm(), note, update: fresh, empty: !current(), tabs: repos().map((r) => ({ repo: r, name: r.split("/")[1], on: r === current(), needs: seen.get(r)?.data.needs.length || 0 })) });
   const say = (x) => ((note = { id: newId(), ...x }), draw());
   const server = createServer((s) => {
     s.on("error", () => {});
@@ -47,7 +48,7 @@ async function main() {
     server.listen(pipe, ok);
   });
   const repos = () => Object.keys(config().projects || {});
-  const current = () => repos()[at % Math.max(1, repos().length)];
+  const current = () => (repos().includes(chosen) ? chosen : repos()[0]);
   const agent = new Agent({ say: (t) => ((status = t), draw()) });
   // What the owner clicked, in the window or a popup. Only what was on screen counts.
   const answer = async (repo, n, yes) => {
@@ -77,7 +78,7 @@ async function main() {
       told.add(id);
       const ok = n.kind === "approve";
       agent.popup({
-        from: ok ? n.who + " finished something" : "someone went around you", title: ok ? n.title : n.text, body: n.detail, warn: n.deletes ? "This deletes files. Make sure you expect that." : "",
+        from: (ok ? n.who + " finished something" : "someone went around you") + (repos().length > 1 ? " in " + repo.split("/")[1] : ""), title: ok ? n.title : n.text, body: n.detail, warn: n.deletes ? "This deletes files. Make sure you expect that." : "",
         buttons: ok ? [{ text: n.deletes ? "Add it, deletes " + n.deletes : "Add it", value: "yes", main: true }, { text: "Say no", value: "no" }, { text: "Later", value: "later" }] : [{ text: "Put it back", value: "yes", main: true }, { text: "Leave it", value: "later" }],
       }).then((a) => ["yes", "no"].includes(a) && answer(repo, n, a === "yes").then(read));
     }
@@ -93,15 +94,34 @@ async function main() {
     }
     try {
       const now = await teamData(repo);
+      seen.set(repo, { data: now, at: Date.now() });
       if (repo === current()) [data, problem] = [now, ""];
       announce(repo, now.needs);
     } catch (e) {
-      problem = e instanceof Problem ? e.message : "Something went wrong while updating.";
+      if (repo === current()) problem = e instanceof Problem ? e.message : "Something went wrong while updating.";
       if (!(e instanceof Problem)) log("team", e.stack);
     }
     draw();
     reading = null;
   })());
+  // The other projects are looked at too, just less often, so nothing waits unnoticed.
+  let around = false;
+  const readOthers = async () => {
+    if (around || closed) return;
+    around = true;
+    for (const repo of repos()) {
+      if (repo === current() || Date.now() - (seen.get(repo)?.at || 0) < (process.env.TEL_AVIV_TEST_API ? 5000 : 60000)) continue;
+      try {
+        const now = await teamData(repo);
+        seen.set(repo, { data: now, at: Date.now() });
+        announce(repo, now.needs);
+        draw();
+      } catch (e) {
+        if (!(e instanceof Problem)) log("team", repo, e.stack);
+      }
+    }
+    around = false;
+  };
   draw();
   const ps = spawn("powershell.exe", ["-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", join(dirname(fileURLToPath(import.meta.url)), "team.ps1"), "-Data", file, "-Owner", String(process.pid)], { windowsHide: true });
   ps.stderr.on("data", (d) => log("team window", d));
@@ -136,8 +156,10 @@ async function main() {
         return;
       }
       if (m.type === "project") {
-        at++;
-        data = null;
+        if (!repos().includes(m.repo)) return;
+        chosen = m.repo;
+        [data, problem, status] = [seen.get(chosen)?.data || null, "", ""];
+        draw();
         await reading;
         await read();
       } else if (m.type === "show") agent.showAll();
@@ -183,7 +205,8 @@ async function main() {
   look();
   setInterval(() => closed || look(), 15 * 60000);
   await read();
-  setInterval(() => closed || read(), 12000);
+  readOthers();
+  setInterval(() => closed || read().then(readOthers), 12000);
   // If Tel Aviv was closed during a job and opened again, the earlier one is still
   // finishing it. Wait for that, so the job isn't mistaken for a broken one.
   const on = status;

@@ -52,7 +52,7 @@ $x = @'
         <Button Name="Project" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,12,0" Foreground="TEXT" shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
       </DockPanel>
     </Border>
-    <Border Name="NeedBox" Grid.Row="1" Background="PANEL" BorderBrush="LINE" BorderThickness="0,0,0,1"><ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="236" Focusable="False"><StackPanel Name="Needs" Margin="18,14,14,14"/></ScrollViewer></Border>
+    <StackPanel Grid.Row="1"><Border Name="TabBar" BorderBrush="LINE" BorderThickness="0,0,0,1" Visibility="Collapsed"><WrapPanel Name="Tabs" Margin="18,0,10,0"/></Border><Border Name="NeedBox" Background="PANEL" BorderBrush="LINE" BorderThickness="0,0,0,1"><ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="236" Focusable="False"><StackPanel Name="Needs" Margin="18,14,14,14"/></ScrollViewer></Border></StackPanel>
     <Grid Grid.Row="2">
       <Grid.ColumnDefinitions><ColumnDefinition Width="9*"/><ColumnDefinition Width="1"/><ColumnDefinition Width="11*"/></Grid.ColumnDefinitions>
       <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False"><StackPanel Name="Left" Margin="18,16,14,16"/></ScrollViewer>
@@ -68,7 +68,7 @@ $x = @'
 '@
 foreach ($k in 'bg', 'panel', 'line', 'text', 'soft', 'dim', 'purple') { $x = $x -creplace ('"' + $k.ToUpper() + '"'), ('"' + $ink[$k] + '"') }
 $w = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader ([xml]$x)))
-$ui = @{}; foreach ($n in 'Word1', 'Word2', 'Cursor', 'Close', 'Mini', 'Live', 'Project', 'NeedBox', 'Needs', 'Left', 'Feed', 'Status', 'Rules', 'Update') { $ui[$n] = $w.FindName($n) }
+$ui = @{}; foreach ($n in 'Word1', 'Word2', 'Cursor', 'Close', 'Mini', 'Live', 'Project', 'NeedBox', 'Needs', 'Left', 'Feed', 'Status', 'Rules', 'Update', 'TabBar', 'Tabs') { $ui[$n] = $w.FindName($n) }
 $word = 'M0 0H8V2H5V9H3V2H0ZM9 0H16V2H11V3.5H15V5.5H11V7H16V9H9ZM17.5 0H19.5V7H24V9H17.5ZM28 9V2H29V1H30V0H34V1H35V2H36V9H34V6H30V9ZM30 4H34V2H30ZM37 0H39V5H40V7H42V5H43V0H45V5H44V7H43V8H42V9H40V8H39V7H38V5H37ZM46 0H52V2H50V7H52V9H46V7H48V2H46ZM53 0H55V5H56V7H58V5H59V0H61V5H60V7H59V8H58V9H56V8H55V7H54V5H53Z'
 $ui.Word1.Data = [Windows.Media.Geometry]::Parse($word); $ui.Word2.Data = $ui.Word1.Data
 $ico = Join-Path $PSScriptRoot 'star.ico'; if (Test-Path $ico) { $w.Icon = [Windows.Media.Imaging.BitmapFrame]::Create([Uri]$ico, 'None', 'OnLoad') }
@@ -158,7 +158,7 @@ $ui.Rules.Add_Click({
 function Draw {
   $s = $script:state
   $ui.Left.Children.Clear(); $ui.Feed.Children.Clear()
-  $ui.Project.Content = $s.repo; $ui.Project.IsEnabled = @($s.projects).Count -gt 1; $ui.Project.Opacity = 1
+  $ui.Project.Content = $s.repo; $ui.Project.IsEnabled = $false; $ui.Project.Opacity = 1
   Show-Needs
   $ui.Left.Children.Add((Head 'team')) | Out-Null
   foreach ($p in @($s.people)) {
@@ -204,7 +204,7 @@ function Draw {
     }
   }
 }
-$ui.Close.Add_Click({ $w.Close() }); $ui.Mini.Add_Click({ $w.WindowState = 'Minimized' }); $ui.Project.Add_Click({ Tell @{ type = 'project' } })
+$ui.Close.Add_Click({ $w.Close() }); $ui.Mini.Add_Click({ $w.WindowState = 'Minimized' })
 $ui.Update.Add_Click({ Tell @{ type = 'update'; commit = [string]$ui.Update.Tag } })
 
 # Before there's a project, the window says how to get one.
@@ -225,6 +225,19 @@ function Show-Start {
   $ui.Left.Children.Add((Head 'jobs' '0,24,0,4')) | Out-Null; $ui.Left.Children.Add((Line @(, @('work you send each other shows up here', 'dim')) '0,4,0,0')) | Out-Null
   $ui.Feed.Children.Add((Head 'latest')) | Out-Null; $ui.Feed.Children.Add((Line @(, @('everything the team does shows up here', 'dim')) '0,4,0,0')) | Out-Null
 }
+# One tab per project, with how many things need this person in each.
+function Show-Tabs($tabs) {
+  $tabs = @($tabs | Where-Object { $_ }); $key = $tabs | ConvertTo-Json -Compress
+  if ($key -eq $script:tabs) { return }; $script:tabs = $key
+  $ui.Tabs.Children.Clear(); $ui.TabBar.Visibility = if ($tabs.Count -gt 1) { 'Visible' } else { 'Collapsed' }
+  if ($tabs.Count -lt 2) { return }
+  foreach ($x in $tabs) {
+    $b = New-Object Windows.Controls.Button; $b.Padding = '0,9,0,7'; $b.Margin = '0,0,26,0'; $b.BorderThickness = '0,0,0,2'; $b.ToolTip = $x.repo
+    $b.BorderBrush = if ($x.on) { $brush.purple } else { [Windows.Media.Brushes]::Transparent }
+    $b.Content = Line @(@($x.name, $(if ($x.on) { 'text' } else { 'soft' }), [bool]$x.on), @($(if ($x.needs) { "  $($x.needs)" } else { '' }), 'amber', $true))
+    $b.Tag = @{ type = 'project'; repo = $x.repo }; $b.Add_Click({ param($s, $e) Tell $s.Tag }); [Windows.Automation.AutomationProperties]::SetName($b, $x.name); $ui.Tabs.Children.Add($b) | Out-Null
+  }
+}
 function Update {
   try { $raw = [IO.File]::ReadAllText($Data, [Text.Encoding]::UTF8) } catch { return }
   if ($raw -eq $script:last) { return }
@@ -235,6 +248,7 @@ function Update {
     $script:state = $d.data
     if (-not $same) { Draw }; $script:start = $false
   } elseif ($d.empty -and -not $script:start) { $script:start = $true; Show-Start }
+  Show-Tabs $d.tabs
   $ui.Live.Text = if ($d.problem) { if ($d.problem -like "Can't reach GitHub*") { 'offline' } else { 'problem' } } elseif ($d.data) { 'up to date' } elseif ($d.empty) { 'on' } else { 'loading' }
   $ui.Live.Foreground = if ($d.problem) { $brush.amber } elseif ($d.data -or $d.empty) { $brush.green } else { $brush.dim }
   $script:line = if ($d.problem) { [string]$d.problem } elseif ($d.status) { [string]$d.status } else { 'updates by itself' }
