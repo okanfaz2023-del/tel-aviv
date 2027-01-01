@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { mkdirSync, readFileSync, writeFileSync, renameSync, appendFileSync, statSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 
-export const version = "0.1.0";
+export const version = "0.2.0";
 // Kept in the user's own folder, not AppData. Windows gives Claude and Codex a
 // private copy of AppData, so files saved there would not be seen by both.
 export const home = process.env.TEL_AVIV_HOME || join(homedir(), ".tel-aviv");
