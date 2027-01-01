@@ -207,6 +207,24 @@ function Draw {
 $ui.Close.Add_Click({ $w.Close() }); $ui.Mini.Add_Click({ $w.WindowState = 'Minimized' }); $ui.Project.Add_Click({ Tell @{ type = 'project' } })
 $ui.Update.Add_Click({ Tell @{ type = 'update'; commit = [string]$ui.Update.Tag } })
 
+# Before there's a project, the window says how to get one.
+function Show-Start {
+  $script:state = $null; $ui.Needs.Children.Clear(); $ui.Left.Children.Clear(); $ui.Feed.Children.Clear()
+  $ui.Project.Content = ''; $ui.Rules.Content = ''; $ui.Rules.BorderThickness = 0; $ui.Rules.IsEnabled = $false
+  $ui.Needs.Children.Add((Head 'start here' '0,0,0,2')) | Out-Null
+  $ui.Needs.Children.Add((Line @(, @("Tel Aviv is on. there's no project in it yet, so pick one of these.", 'soft')) '0,4,0,0')) | Out-Null
+  foreach ($x in @(@("It's your project", "Open your Claude or Codex in the project's folder and say this, with your friend's GitHub name:", 'Share this project with GITHUB_NAME on Tel Aviv'), @('A friend invited you', 'Say this to your Claude or Codex:', 'Connect me to Tel Aviv'))) {
+    $row = New-Object Windows.Controls.DockPanel; $row.Margin = '0,14,0,0'
+    $c = Small 'copy' $x[2] $true; $c.Margin = '16,0,0,0'; [Windows.Controls.DockPanel]::SetDock($c, 'Right')
+    $c.Add_Click({ param($s, $e) try { Copy-Words $s.Tag; $s.Content.Text = 'copied' } catch { $s.Content.Text = 'try again' } }); $row.Children.Add($c) | Out-Null
+    $t = New-Object Windows.Controls.StackPanel; $t.Children.Add((Line @(, @($x[0], 'text', $true)))) | Out-Null; $t.Children.Add((Line @(, @($x[1], 'soft')))) | Out-Null; $t.Children.Add((Line @(, @($x[2], 'purple')))) | Out-Null
+    $row.Children.Add($t) | Out-Null; $ui.Needs.Children.Add($row) | Out-Null
+  }
+  $ui.Needs.Children.Add((Line @(, @("they don't know what Tel Aviv is? restart Claude and Codex once.", 'dim')) '0,14,0,0')) | Out-Null
+  $ui.Left.Children.Add((Head 'team')) | Out-Null; $ui.Left.Children.Add((Line @(, @('you and your friends show up here', 'dim')) '0,4,0,0')) | Out-Null
+  $ui.Left.Children.Add((Head 'jobs' '0,24,0,4')) | Out-Null; $ui.Left.Children.Add((Line @(, @('work you send each other shows up here', 'dim')) '0,4,0,0')) | Out-Null
+  $ui.Feed.Children.Add((Head 'latest')) | Out-Null; $ui.Feed.Children.Add((Line @(, @('everything the team does shows up here', 'dim')) '0,4,0,0')) | Out-Null
+}
 function Update {
   try { $raw = [IO.File]::ReadAllText($Data, [Text.Encoding]::UTF8) } catch { return }
   if ($raw -eq $script:last) { return }
@@ -215,10 +233,10 @@ function Update {
   if ($d.data) {
     $same = $script:state -and (($d.data | ConvertTo-Json -Depth 8 -Compress) -eq ($script:state | ConvertTo-Json -Depth 8 -Compress))
     $script:state = $d.data
-    if (-not $same) { Draw }
-  }
-  $ui.Live.Text = if ($d.problem) { 'offline' } elseif ($d.data) { 'up to date' } else { 'loading' }
-  $ui.Live.Foreground = if ($d.problem) { $brush.amber } elseif ($d.data) { $brush.green } else { $brush.dim }
+    if (-not $same) { Draw }; $script:start = $false
+  } elseif ($d.empty -and -not $script:start) { $script:start = $true; Show-Start }
+  $ui.Live.Text = if ($d.problem) { if ($d.problem -like "Can't reach GitHub*") { 'offline' } else { 'problem' } } elseif ($d.data) { 'up to date' } elseif ($d.empty) { 'on' } else { 'loading' }
+  $ui.Live.Foreground = if ($d.problem) { $brush.amber } elseif ($d.data -or $d.empty) { $brush.green } else { $brush.dim }
   $script:line = if ($d.problem) { [string]$d.problem } elseif ($d.status) { [string]$d.status } else { 'updates by itself' }
   Show-Rules
   $ui.Update.Visibility = if ($d.update) { 'Visible' } else { 'Collapsed' }

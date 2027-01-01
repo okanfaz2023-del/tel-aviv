@@ -35,7 +35,7 @@ async function main() {
   let at = 0, note = null, problem = "", status = process.env.TEL_AVIV_PRACTICE ? "practice project. the people are pretend and nothing leaves this PC" : "", data = null, closed = false, fresh = null;
   const file = join(folder("tmp"), "team-" + newId() + ".json");
   const calm = () => (data?.safe?.state === "safe" ? "your real project is locked. only you can change it" : "on. jobs can reach you while this window is open");
-  const draw = () => !closed && writeJson(file, { data, problem, status: status || calm(), note, update: fresh });
+  const draw = () => !closed && writeJson(file, { data, problem, status: status || calm(), note, update: fresh, empty: !current() });
   const say = (x) => ((note = { id: newId(), ...x }), draw());
   const server = createServer((s) => {
     s.on("error", () => {});
@@ -84,9 +84,14 @@ async function main() {
   };
   let reading = null;
   const read = () => (reading ||= (async () => {
+    await null;
     const repo = current();
+    if (!repo) {
+      // Nothing is wrong, there just isn't a project yet. The window shows how to start.
+      [data, problem, reading] = [null, "", null];
+      return draw();
+    }
     try {
-      need(repo, "No project is connected yet. Tell your Claude or Codex: connect my project to Tel Aviv.");
       const now = await teamData(repo);
       if (repo === current()) [data, problem] = [now, ""];
       announce(repo, now.needs);

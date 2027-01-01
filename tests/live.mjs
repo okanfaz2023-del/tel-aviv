@@ -2,6 +2,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
+import { copyFileSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hub, box, ask, env, job, use } from "./world.mjs";
@@ -22,6 +23,19 @@ $b = $w.FindFirst('Descendants', (New-Object Windows.Automation.PropertyConditio
 $b.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()`);
 const state = (n) => hub.db.issues.find((i) => i.number === n).labels.map((l) => l.name || l).find((l) => l.startsWith("tel-aviv:"));
 after(() => open.forEach((c) => c.kill()));
+
+test("with no project it says how to start, and a new project shows up by itself", async () => {
+  const home = join(box, "new-home"), c = start("sam", { TEL_AVIV_HOME: home });
+  const shown = () => { try { return JSON.parse(readFileSync(join(home, "tmp", readdirSync(join(home, "tmp")).find((f) => /^team-.*json$/.test(f))), "utf8")); } catch { return {}; } };
+  const w = await until("the window", () => windows(c).team);
+  await until("the first steps", () => shown().empty);
+  assert.equal(shown().problem, "", "nothing is wrong");
+  copyFileSync(join(box, "jake99", "home", "config.json"), join(home, "config.json"));
+  await until("the project", () => shown().data?.repo === "team/game", 30000);
+  assert.equal(shown().empty, false);
+  close(w);
+  await until("it to close", () => ended(c));
+});
 
 test("it is on only while the window is open", async () => {
   const sent = await ask("alice", "send_job", job());
