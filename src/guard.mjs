@@ -44,7 +44,7 @@ export async function shareProject(path, { people = [] }) {
   return {
     team_copy: team, invited, real_project: real + " is not shared with anyone",
     tell_the_user: "Give the user message_for_friends to send. Friends can see everything in the team copy, including its older versions.",
-    message_for_friends: "1. Open PowerShell and paste: irm https://raw.githubusercontent.com/okanfaz2023-del/tel-aviv/main/get.ps1 | iex\n2. Restart Claude and Codex.\n3. Tell your Claude or Codex: connect " + team + " to Tel Aviv",
+    message_for_friends: "1. Paste this into your Claude or Codex: Install Tel Aviv: clone https://github.com/okanfaz2023-del/tel-aviv into a temporary folder and run its install.ps1. If Git or Node is missing, ask me before installing it. Then tell me to restart you.\n2. Restart Claude and Codex.\n3. Tell your Claude or Codex: connect " + team + " to Tel Aviv",
   };
 }
 export async function isTeam(repo) {

@@ -29,7 +29,7 @@ const version = () => JSON.parse(readFileSync(join(app, "installed.json"), "utf8
 
 test("a new version is offered, and one click installs it", async () => {
   git("init", "-q", "--bare", "-b", "main", bare); git("init", "-q", "-b", "main", work);
-  for (const x of ["src", "package.json", "install.ps1", "get.ps1", "remove.ps1", "README.md"]) cpSync(join(here, "..", x), join(work, x), { recursive: true });
+  for (const x of ["src", "package.json", "install.ps1", "README.md"]) cpSync(join(here, "..", x), join(work, x), { recursive: true });
   git("-C", work, "remote", "add", "origin", bare);
   const first = release("README.md", "\n", "First");
   const r = await node(join(work, "src", "setup.mjs"), "--no-shortcut");
@@ -71,24 +71,25 @@ test("only versions from the real place are installed", async () => {
   assert.equal(version(), good);
 });
 
-// Exactly what the one-line commands do: read the script as text and run it.
-const line = (file) => new Promise((ok) => { const c = spawn("powershell.exe", ["-NoProfile", "-Command", "Get-Content -Raw '" + join(work, file) + "' | iex; 'terminal still open'"], { env, cwd: box, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] }); let out = ""; c.stdout.on("data", (d) => (out += d)); c.stderr.on("data", (d) => (out += d)); c.on("close", () => ok(out)); });
+// The same steps as the two lines in the readme, with this test's own addresses.
+const shell = (text) => new Promise((ok) => { const c = spawn("powershell.exe", ["-NoProfile", "-Command", text + "; 'terminal still open'"], { env: { ...env, TEMP: box, TMP: box }, cwd: box, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] }); let out = ""; c.stdout.on("data", (d) => (out += d)); c.stderr.on("data", (d) => (out += d)); c.on("close", () => ok(out)); });
+const get = () => shell('git clone -q "' + bare + '" "$env:TEMP\\tel-aviv"; powershell -ExecutionPolicy Bypass -File "$env:TEMP\\tel-aviv\\install.ps1" -NoShortcut');
+const remove = () => shell('node "' + join(app, "src", "setup.mjs") + '" --remove --no-shortcut');
 
 test("one line removes it, and one line installs it", async () => {
   git("-C", work, "checkout", "-q", "main");
   mkdirSync(join(home, "safe"), { recursive: true }); writeFileSync(join(home, "safe", "backup.txt"), "mine");
-  let out = await line("remove.ps1");
+  let out = await remove();
   assert.match(out, /Kept: backups of your project/); assert.match(out, /terminal still open/);
   assert.deepEqual(readdirSync(home), ["safe"], "only the backup is left");
-  out = await line("remove.ps1");
-  assert.match(out, /isn't installed/);
   rmSync(join(home, "safe"), { recursive: true });
-  out = await line("get.ps1");
-  assert.match(out, /Codex: connected[^]*Claude: connected[^]*Next: restart[^]*terminal still open/, out);
-  assert.equal(version(), git("-C", work, "rev-parse", "HEAD"));
-  out = await line("get.ps1");
-  assert.match(out, /Done\./, "running it again is fine");
-  out = await line("remove.ps1");
+  for (const time of [1, 2]) {
+    out = await get();
+    assert.match(out, /Codex: connected[^]*Claude: connected[^]*Next: restart[^]*terminal still open/, out);
+    assert.equal(version(), git("-C", work, "rev-parse", "HEAD"), "time " + time);
+    assert.ok(!existsSync(join(box, "tel-aviv")), "the download is cleaned up");
+  }
+  out = await remove();
   assert.match(out, /Nothing of it is left/, out);
   assert.ok(!existsSync(home));
 });

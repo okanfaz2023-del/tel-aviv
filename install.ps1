@@ -14,4 +14,8 @@ foreach ($p in @(@{ cmd = 'git'; id = 'Git.Git'; name = 'Git' }, @{ cmd = 'node'
 if ([int]((node --version) -replace '^v(\d+).*', '$1') -lt 20) { Write-Output 'Node is too old. Install the current version, then run this again.'; exit 1 }
 $flags = @(); if ($Remove) { $flags += '--remove' }; if ($NoShortcut) { $flags += '--no-shortcut' }
 node (Join-Path $PSScriptRoot 'src\setup.mjs') @flags
-exit $LASTEXITCODE
+$code = $LASTEXITCODE
+if (-not $code -and -not $Remove) { Write-Output ''; Write-Output 'Next: restart Claude and Codex, then tell either one: connect me to Tel Aviv' }
+# The download isn't needed any more. Only the folder the install line makes is cleaned up.
+if ($PSScriptRoot -eq (Join-Path $env:TEMP 'tel-aviv')) { Remove-Item $PSScriptRoot -Recurse -Force -ErrorAction SilentlyContinue }
+exit $code

@@ -4,22 +4,24 @@ Work on one project together, each from your own Claude or Codex. Say "send the 
 
 ## Install
 
-Open PowerShell and paste this line:
+Paste this into your Claude or Codex:
+
+> Install Tel Aviv: clone https://github.com/okanfaz2023-del/tel-aviv into a temporary folder and run its install.ps1. If Git or Node is missing, ask me before installing it. Then tell me to restart you.
+
+Or open PowerShell and paste this line. It needs [Git](https://git-scm.com/download/win), and installs Node if that's missing:
 
 ```powershell
-irm https://raw.githubusercontent.com/okanfaz2023-del/tel-aviv/main/get.ps1 | iex
+git clone https://github.com/okanfaz2023-del/tel-aviv "$env:TEMP\tel-aviv"; powershell -ExecutionPolicy Bypass -File "$env:TEMP\tel-aviv\install.ps1" -InstallMissing
 ```
 
 Restart Claude and Codex, then tell either one: *connect me to Tel Aviv*. It finds your invitation by itself.
 
-Or have your Claude or Codex do it:
-
-> Install Tel Aviv from https://github.com/okanfaz2023-del/tel-aviv by running its get.ps1. If Git or Node is missing, ask me before installing it. Then tell me to restart you.
-
 ## Remove
 
+Tell your Claude or Codex *remove Tel Aviv from this computer*, or open PowerShell and paste:
+
 ```powershell
-irm https://raw.githubusercontent.com/okanfaz2023-del/tel-aviv/main/remove.ps1 | iex
+node "$HOME\.tel-aviv\app\src\setup.mjs" --remove
 ```
 
 It disconnects Claude and Codex and takes off the icon and the program. Your projects, backups and job results stay.
