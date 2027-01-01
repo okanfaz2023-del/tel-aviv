@@ -5,6 +5,7 @@ import * as gh from "./github.mjs";
 import { label, unpack, stateOf, states, readComputers, overlap } from "./jobs.mjs";
 import { rules, outside } from "./guard.mjs";
 import { hasStudio } from "./studio.mjs";
+import { warning } from "./net.mjs";
 
 const cache = new Map();
 async function once(key, get) {
@@ -107,7 +108,9 @@ export async function teamData(repo) {
       can: c ? ["codex", "claude"].filter((ai) => c[ai]?.ready) : [], working: open.filter((o) => o.who === login), changing: c?.changing || [],
     };
   }).sort((a, b) => b.me - a.me || b.working.length - a.working.length || b.online - a.online || a.name.localeCompare(b.name));
-  const order = { outside: 0, approve: 1, job: 2, problem: 3, done: 4 };
+  const w = warning(rule.live);
+  if (w) needs.push({ key: repo + "~" + w.id, kind: "lost", state: "lost", at: new Date(w.at).toISOString(), keys: w.keys, from: w.from, text: count(w.names.length, "thing") + " in " + rule.live.name + " just got deleted or emptied", detail: w.names.slice(0, 6).join(", ") + (w.names.length > 6 ? " and " + (w.names.length - 6) + " more" : "") + ". Put it back returns only those.", say: "" });
+  const order = { lost: 0, outside: 0, approve: 1, job: 2, problem: 3, done: 4 };
   needs.sort((a, b) => order[a.kind] - order[b.kind] || b.at.localeCompare(a.at));
   const safe = readJson(place("safe.json"), {})[repo] || null;
   if (rule.mine && safe?.state === "held" && safe.why && !/^waiting/.test(safe.why)) needs.push({ key: repo + "*", kind: "problem", state: "held", at: safe.at, text: "Your real project isn't getting new work", detail: "It's safe, but " + safe.why + ".", say: "My real project isn't getting new work from the Tel Aviv team copy because " + safe.why + ". Help me fix it." });

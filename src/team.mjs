@@ -11,7 +11,8 @@ import { git, hub, isSha } from "./git.mjs";
 import { preview } from "./work.mjs";
 import { teamData } from "./team-data.mjs";
 import { decide, putBack, setRules, setLive, settle } from "./guard.mjs";
-import { goLive } from "./studio.mjs";
+import { goLive, hasStudio } from "./studio.mjs";
+import { watch, putBack as bringBack, dismiss } from "./net.mjs";
 import { Agent, listen } from "./agent.mjs";
 import { closePopups } from "./popup.mjs";
 import { newer, update } from "./update.mjs";
@@ -36,7 +37,9 @@ async function main() {
   let chosen = "", note = null, problem = "", status = process.env.TEL_AVIV_PRACTICE ? "practice project. the people are pretend and nothing leaves this PC" : "", data = null, closed = false, fresh = null;
   const seen = new Map(); // what each project looked like last, so switching is instant
   const file = join(folder("tmp"), "team-" + newId() + ".json");
-  const calm = () => (data?.safe?.state === "safe" ? "your real project is locked. only you can change it" : "on. jobs can reach you while this window is open");
+  const copied = new Map(); // when each live game was last copied
+  const backedUp = (live) => (Date.now() - (copied.get(live.id) || 0) < 200000 ? "live in " + live.name + ". copies are kept by themselves, so anything wrecked can be put back" : "live in " + live.name + ". open it in Studio so Tel Aviv can keep copies of it");
+  const calm = () => (data?.rules?.live ? backedUp(data.rules.live) : data?.safe?.state === "safe" ? "your real project is locked. only you can change it" : "on. jobs can reach you while this window is open");
   const draw = () => !closed && writeJson(file, { data, problem, status: status || calm(), note, update: fresh, empty: !current(), tabs: repos().map((r) => ({ repo: r, name: r.split("/")[1], on: r === current(), needs: seen.get(r)?.data.needs.length || 0 })) });
   const say = (x) => ((note = { id: newId(), ...x }), draw());
   const server = createServer((s) => {
@@ -58,7 +61,10 @@ async function main() {
     draw();
     try {
       if (n.kind === "approve") status = await decide(root, repo, { number: n.number, sha: n.state, yes });
-      else if (n.kind === "outside") {
+      else if (n.kind === "lost") {
+        const r = await bringBack(seen.get(repo).data.rules.live, n);
+        status = r.put_back.length ? "put back " + r.put_back.length + (r.put_back.length === 1 ? " thing" : " things") : "it was already back";
+      } else if (n.kind === "outside") {
         const r = await putBack(root, repo, { before: n.before, after: n.after, name: "Put back what " + n.who + " changed", fixing: true });
         need(r.added, "GitHub didn't allow it: " + (r.refused || r.waiting));
         hide(n.key, n.state);
@@ -76,11 +82,11 @@ async function main() {
   const announce = (repo, needs) => {
     for (const n of needs) {
       const id = n.key + n.state;
-      if (!["approve", "outside"].includes(n.kind) || told.has(id) || closed) continue;
+      if (!["approve", "outside"].includes(n.kind) && !(n.kind === "lost" && seen.get(repo)?.data.rules.mine) || told.has(id) || closed) continue;
       told.add(id);
       const ok = n.kind === "approve";
       agent.popup({
-        from: (ok ? n.who + " finished something" : "someone went around you") + (repos().length > 1 ? " in " + repo.split("/")[1] : ""), title: ok ? n.title : n.text, body: n.detail, warn: n.deletes ? "This deletes files. Make sure you expect that." : "",
+        from: (ok ? n.who + " finished something" : n.kind === "lost" ? "something big was deleted" : "someone went around you") + (repos().length > 1 ? " in " + repo.split("/")[1] : ""), title: ok ? n.title : n.text, body: n.detail, warn: n.deletes ? "This deletes files. Make sure you expect that." : "",
         buttons: ok ? [{ text: n.deletes ? "Add it, deletes " + n.deletes : "Add it", value: "yes", main: true }, { text: "Say no", value: "no" }, { text: "Later", value: "later" }] : [{ text: "Put it back", value: "yes", main: true }, { text: "Leave it", value: "later" }],
       }).then((a) => ["yes", "no"].includes(a) && answer(repo, n, a === "yes").then(read));
     }
@@ -168,11 +174,12 @@ async function main() {
       else if (m.type === "hide") {
         const n = data?.needs.find((x) => x.key === m.key && !["job", "approve"].includes(x.kind));
         if (n) hide(n.key, n.state);
+        if (n?.kind === "lost") dismiss(data.rules.live);
         if (n?.kind === "outside") await settle(repo);
         await reading;
         await read();
       } else if (m.type === "answer") {
-        const n = data?.needs.find((x) => x.key === m.key && x.state === m.state && ["approve", "outside"].includes(x.kind));
+        const n = data?.needs.find((x) => x.key === m.key && x.state === m.state && ["approve", "outside", "lost"].includes(x.kind));
         if (!n) status = "that changed while you were looking. check it again";
         else await answer(repo, n, m.yes === true);
         await reading;
@@ -195,6 +202,11 @@ async function main() {
             await setLive(repo, null);
             status = "back to own copies. what was built live is still in that game";
           }
+        } catch (e) {
+          if (!(e instanceof Problem)) throw e;
+          // Too long for the line at the bottom.
+          agent.popup({ from: "build live together", title: "Not live yet", body: e.message.replace(/ (?=\d\. )/g, "\n"), buttons: [{ text: "OK", value: "ok", main: true }] });
+          status = "nothing changed";
         } finally { picking = false; }
         await reading;
         await read();
@@ -222,8 +234,30 @@ async function main() {
   };
   look();
   setInterval(() => closed || look(), 15 * 60000);
+  // In a live game, copies are kept the whole time this window is open.
+  let copying = false;
+  const keepCopies = async () => {
+    if (copying || closed) return;
+    copying = true;
+    for (const repo of repos()) {
+      const live = seen.get(repo)?.data.rules.live;
+      if (!live || !hasStudio()) continue;
+      try {
+        const had = copied.has(live.id), r = await watch(live);
+        copied.set(live.id, Date.now());
+        if (r.lost) await reading, await read();
+        else if (!had) status = "";
+        draw();
+      } catch (e) {
+        if (!(e instanceof Problem)) log("copies", e.stack);
+      }
+    }
+    copying = false;
+  };
   await read();
   readOthers();
+  keepCopies();
+  setInterval(keepCopies, process.env.TEL_AVIV_TEST_API ? 1500 : 60000);
   setInterval(() => closed || read().then(readOthers), 12000);
   // If Tel Aviv was closed during a job and opened again, the earlier one is still
   // finishing it. Wait for that, so the job isn't mistaken for a broken one.

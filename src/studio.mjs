@@ -21,7 +21,7 @@ const practice = () => process.env.TEL_AVIV_TEST_STUDIO !== "real" && process.en
 
 // ---- Talking to Studio, through the connection Roblox built into it. No AI is involved, so moving
 // even a huge map costs no Claude or Codex usage.
-async function connect() {
+export async function connect() {
   const test = practice();
   const c = test ? spawn(process.execPath, [test], { windowsHide: true }) : spawn("cmd.exe", ["/d", "/c", "cd /d %LOCALAPPDATA%\\Roblox && .\\mcp.bat"], { windowsHide: true });
   let rest = Buffer.alloc(0), id = 0, gone = false;
@@ -83,10 +83,10 @@ local function read(s) return HS:JSONDecode(s) end
 local function answer(t) return HS:JSONEncode(t) end
 `;
 // Plain letters only, so nothing can be split in half, and no end mark the text itself contains.
-const plain = (x) => JSON.stringify(x).replace(/[\u007f-\uffff]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+export const plain = (x) => JSON.stringify(x).replace(/[\u007f-\uffff]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
 const long = (s) => { let eq = ""; while ((s + "]").includes("]" + eq + "]")) eq += "="; return "[" + eq + "[\n" + s + "]" + eq + "]"; };
-const run = (s, id, op, input, code) => s.call("execute_luau", { code: "--" + op + "\n" + lua + "local I = read(" + long(plain(input)) + ")\n" + code, datamodel_type: "Edit", studio_id: id });
-const ask = async (...a) => JSON.parse(await run(...a));
+export const run = (s, id, op, input, code) => s.call("execute_luau", { code: "--" + op + "\n" + lua + "local I = read(" + long(plain(input)) + ")\n" + code, datamodel_type: "Edit", studio_id: id });
+export const ask = async (...a) => JSON.parse(await run(...a));
 
 // Hands one thing to Studio without putting it in the game yet, and says how it compares.
 async function offer(s, id, piece) {
@@ -144,7 +144,7 @@ async function takeOut(s, id, path) {
 }
 
 // ---- What the project holds
-const services = ["Workspace", "ReplicatedStorage", "ReplicatedFirst", "ServerStorage", "ServerScriptService", "StarterGui", "StarterPack", "StarterPlayer", "Lighting", "SoundService", "MaterialService", "TextChatService", "Teams"];
+export const services = ["Workspace", "ReplicatedStorage", "ReplicatedFirst", "ServerStorage", "ServerScriptService", "StarterGui", "StarterPack", "StarterPlayer", "Lighting", "SoundService", "MaterialService", "TextChatService", "Teams"];
 const fixed = (path) => path.length === 1 || (path.length === 2 && path[0] === "StarterPlayer" && /^Starter(Player|Character)Scripts$/.test(path[1]));
 const key = (path) => path.join("/"), under = (a, b) => a.length <= b.length && a.every((x, i) => x === b[i]);
 
@@ -353,17 +353,17 @@ export async function leftBehind(root, repo, job) {
 }
 
 // ---- The owner's real game
-async function realGame(s, repo) {
+async function realGame(s, repo, missing = "Open the real game in Roblox Studio first.") {
   need((await rules(repo)).mine, "Only the project's owner can use the real game for this.");
   const all = (await s.studios()).filter((x) => x.persistedToCloud || x.placeId);
-  need(all.length, "Open the real game in Roblox Studio first.");
+  need(all.length, missing);
   need(all.length === 1, "More than one game is open in Studio: " + all.map((x) => x.name || x.placeId).join(", ") + ". Leave only the right one open.");
   need(!/play/i.test(all[0].mode || ""), "Stop the playtest in Studio first.");
   return { id: all[0].id, name: all[0].name || "game " + all[0].placeId, notes: join(folder("studio", repo.replace("/", "__")), "game-" + String(all[0].placeId).replace(/\W/g, "") + ".json") };
 }
 
 // ---- Everyone in one shared game, live. Only for a project whose owner picked that.
-async function liveWindow(s, live) {
+export async function liveWindow(s, live) {
   const all = (await s.studios()).filter((x) => String(x.placeId) === live.id);
   need(all.length, 'This project builds live in "' + live.name + '" (place ' + live.id + "). Open that game in Roblox Studio first. If it isn't in the list there, its owner has to give this person edit access on Roblox.");
   need(all.length === 1, '"' + live.name + '" is open in two Studio windows. Close one, then try again.');
@@ -383,13 +383,14 @@ export async function waitForLive(repo, { stopped = () => false, tries = 200 } =
 export const whereTo = async (path) => { const { live } = await rules((await project(path)).repo); return live ? 'live in "' + live.name + '". Call studio_open if you haven\'t' : "own copy, never the real game"; };
 
 // The owner picks the game by having it open. A game they protect with own copies can never be picked.
+const newGame = "There's no game on Roblox open in Studio yet. 1. In Roblox Studio, start a new game. 2. File, then Publish to Roblox. 3. Turn on Team Create and add their friends with edit access. 4. Leave it open and try this again.";
 export async function goLive(root, repo, click = popup) {
   need((await rules(repo)).mine, "Only the project's owner can change this.");
   need(!readCode(root).pieces.length, "This project keeps its scripts as files, so it stays on own copies. Live is for a game that's built entirely in Studio. Start a new project for that.");
   const s = await connect();
   try {
-    const game = await realGame(s, repo), all = (await s.studios()).find((x) => x.id === game.id), id = String(all.placeId || "");
-    need(/^[1-9]\d*$/.test(id), "Publish the game to Roblox first, then turn on Team Create, so your friends can open it too.");
+    const game = await realGame(s, repo, newGame), all = (await s.studios()).find((x) => x.id === game.id), id = String(all.placeId || "");
+    need(/^[1-9]\d*$/.test(id), newGame);
     const held = folder("studio");
     need(!readdirSync(held).some((d) => existsSync(join(held, d, basename(game.notes)))), game.name + " is a game you've kept safe with own copies, so it can't be opened up like this. Make a new game for building live.");
     const { n } = await ask(s, game.id, "count", { services }, `local n = 0 for _, x in I.services do local ok, at = pcall(game.GetService, game, x) if ok and at then n += #at:GetDescendants() end end return answer({ n = n })`);
@@ -455,13 +456,16 @@ export async function toGame(path, click = popup) {
   } finally { s.close(); }
 }
 
-export const openFor = async (path) => {
-  const { root, repo } = await project(path), { live } = await rules(repo);
+export const openFor = async (path, { go_live } = {}) => {
+  const { root, repo } = await project(path);
+  if (go_live === false) await setLive(repo, null);
+  else if (go_live && !(await rules(repo)).live && !(await goLive(root, repo)).live) return { live: false, note: "The user didn't click build live here, so nothing was changed." };
+  const { live } = await rules(repo);
   if (live) {
     const g = await openLive(live), left = await leftBehind(root, repo);
     return {
       studio: g.name, place: g.place, live: true,
-      how: "Everyone is building in this one game right now, so what you change, they see straight away. Work only in this game, and only on what you claimed: scripts and parts alike, as studio/Workspace/Map/Tower or studio/ServerScriptService/Shop. Claim small. Keep scripts in the game, not in project files. Read a script again right before you change it, and change only the lines you need. Never delete, move, rename or replace anything else, never clear a whole folder, and never publish or go back to an older version. Call release as soon as the piece is done, so others can build on it. Before redoing something that already exists, studio_save keeps a copy of it in the project.",
+      how: "Everyone is building in this one game right now, so what you change, they see straight away. Work only in this game, and only on what you claimed: scripts and parts alike, as studio/Workspace/Map/Tower or studio/ServerScriptService/Shop. Claim small. Keep scripts in the game, not in project files. Read a script again right before you change it, and change only the lines you need. Never delete, move, rename or replace anything else, never clear a whole folder, and never publish or go back to an older version. Call release as soon as the piece is done, so others can build on it. If something gets wrecked or goes missing, studio_put_back brings it back. Tell the user to keep the Tel Aviv window open: it keeps the copies that makes this possible.",
       still_in_your_own_copy: left.length ? { parts: left, why: "Built earlier in this person's own copy and never saved. Tell them." } : undefined,
     };
   }
@@ -488,4 +492,5 @@ export async function closeCopy(repo, job, pid, keep) {
   const { file, notes } = spot(repo, job);
   setTimeout(() => { for (const f of [file, notes, file + ".lock"]) try { rmSync(f, { force: true }); } catch {} }, 3000).unref();
 }
+// For the practice tests.
 export const connectForTest = () => connect();

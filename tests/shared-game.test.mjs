@@ -19,7 +19,7 @@ test("only the owner can pick, only after a click, and never a game they protect
   hub.db.admins = ["alice"];
   await ask("sam", "connect_project", { name: "Sam" });
   assert.equal(await live("alice"), null, "own copies unless the owner says otherwise");
-  assert.match((await pick("alice", "yes")).error, /Open the real game|Open/);
+  assert.match((await pick("alice", "yes")).error, /no game on Roblox open in Studio/);
   open(fun);
   assert.match((await pick("jake99", "yes")).error, /Only the project's owner/);
   assert.match((await use("jake99", 'return guard.setLive("team/game",{id:"88",name:"x"})')).error, /Only the project's owner/);
@@ -29,7 +29,7 @@ test("only the owner can pick, only after a click, and never a game they protect
   open(fun, precious);
   assert.match((await pick("alice", "yes")).error, /More than one game is open/);
   open({ ...fun, placeId: 0 });
-  assert.match((await pick("alice", "yes")).error, /Publish the game to Roblox first/);
+  assert.match((await pick("alice", "yes")).error, /no game on Roblox open in Studio/);
   // The owner has used this one as the real game behind own copies.
   open(precious);
   await ask("alice", "studio_save", { parts: ["Workspace/Town"], from_real_game: true });

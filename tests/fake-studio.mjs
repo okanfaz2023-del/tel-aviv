@@ -16,6 +16,11 @@ const ops = {
   put: (g, i) => ({ hash: hash((g[key(i.path)] = T.new[key(i.path)])) }),
   remove: (g, i) => { const b = g[key(i.path)]; if (b && hash(b) !== i.was) return {}; delete g[key(i.path)]; return { gone: true }; },
   take: (g, i) => { const b = g[key(i.path)]; if (!b) return { none: true }; T.out = b; T.text = ""; return { size: b.length, text: 0, hash: hash(b) }; },
+  // Anything here called Folder/Thing is one piece, like the real one.
+  look: (g) => String((T.list = JSON.stringify({ list: Object.entries(g).map(([k, v]) => [k.split("/"), hash(v), Buffer.from(v, "base64").length]), missed: 0 })).length),
+  grabs: (g, i) => ({ out: i.paths.map((p) => (g[key(p)] ? { data: g[key(p)], hash: hash(g[key(p)]), bytes: Buffer.from(g[key(p)], "base64").length } : { none: true })) }),
+  grab: (g, i) => { const b = g[key(i.path)]; if (!b) return { none: true }; T.out = b; return { size: b.length, hash: hash(b), bytes: Buffer.from(b, "base64").length }; },
+  back: (g, i) => { const b = JSON.parse(T.inn).model; if (i.deep.length) return { none: true }; if (g[key(i.path)] === b) return { same: true }; g[key(i.path)] = b; return { done: true }; },
   count: (g) => ({ n: Object.keys(g).length }),
   part: (g, i) => T[i.name].slice(i.from - 1, i.to),
   left: (g, i) => ({ list: [...i.known.filter((k) => g[key(k.path)] && hash(g[key(k.path)]) !== k.was).map((k) => key(k.path)), ...Object.keys(g).filter((k) => !i.paths.some((p) => key(p) === k))] }),
@@ -29,6 +34,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   const op = /^--(\w+)/.exec(a.code || "")?.[1] || name;
   if (!ops[op]) return all.log.push([a.studio_id, op]), writeFileSync(store, JSON.stringify(all)), text("ok");
   const i = JSON.parse(/local I = read\(\[(=*)\[\n([\s\S]*?)\]\1\]\)/.exec(a.code)[2]), g = (all.games[a.studio_id] ||= {}), r = ops[op](g, i);
-  if (op === "put" || op === "remove") all.log.push([a.studio_id, op, key(i.path)]);
-  writeFileSync(store, JSON.stringify(all)); text(r);
+  if (["put", "remove", "back"].includes(op)) all.log.push([a.studio_id, op, key(i.path)]);
+  if (["put", "remove", "back"].includes(op)) writeFileSync(store, JSON.stringify(all));
+  text(r);
 }).on("close", () => process.exit(0));

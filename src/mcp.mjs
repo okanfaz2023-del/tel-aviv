@@ -13,6 +13,7 @@ import * as work from "./work.mjs";
 import { shareProject } from "./guard.mjs";
 import * as studio from "./studio.mjs";
 import { hasStudio } from "./studio.mjs";
+import { restore } from "./net.mjs";
 
 // Every word here and below is read by the AI in each chat, so it stays short.
 const instructions = `Tel Aviv lets a small team work on one project, each from their own Claude or Codex. Use it only in a project connected to it, or when the user asks. Don't check or report as you go: that wastes their usage.
@@ -74,7 +75,8 @@ export const tools = [
   tool("undo_work", "Take one merged piece of work back out of the project and keep everything added since. Only when the user asks.", { folder: dir, title: str("Title of the work to take out.") }, ["folder", "title"], (a) => work.undoWork(a.folder, a), { destructiveHint: true }),
   tool("get_latest", "Bring the team's latest version into the user's folder, keeping their unfinished work. If they clash, nothing changes and it gives both versions to combine.", { folder: dir, combined: strs("After a clash: files that now hold both people's changes."), version: str("After a clash: the version it gave.") }, ["folder"], (a) => work.getLatest(a.folder, a)),
   ...(hasStudio() ? [
-    tool("studio_open", "Open the user's own copy of the Roblox game in Studio, or update it, with the project's latest scripts and parts. Or says which live game to use.", { folder: dir }, ["folder"], (a) => studio.openFor(a.folder)),
+    tool("studio_open", "Open the user's own copy of the Roblox game in Studio, or update it, with the project's latest scripts and parts. Or says which live game to use.", { folder: dir, go_live: { type: "boolean", description: "Only if the owner asks. True: everyone builds live in the Roblox game open in Studio, once the owner clicks yes. False: back to own copies." } }, ["folder"], (a) => studio.openFor(a.folder, a)),
+    tool("studio_put_back", "Live games only, when the user asks: put things in the game back how they were, from this computer's automatic copies. Nothing else changes.", { folder: dir, parts: strs("Like Workspace/Map/Tower."), minutes_ago: num("How far back. Leave out for the version before the last change.") }, ["folder", "parts"], (a) => restore(a.folder, a)),
     tool("studio_save", "Save things built in the user's Studio copy as project files.", { folder: dir, parts: strs("Where they are in the game, like Workspace/Map/Tower."), from_real_game: { type: "boolean", description: "True to read them from the owner's open real game instead, to get existing maps into the project. Doesn't change the game." } }, ["folder", "parts"], (a) => studio.saveFor(a.folder, a)),
     tool("studio_to_game", "Owner only, and only when asked: put the team's approved version into the real game open in Studio. The user confirms with a click. Doesn't publish.", { folder: dir }, ["folder"], (a) => studio.toGame(a.folder)),
   ] : []),

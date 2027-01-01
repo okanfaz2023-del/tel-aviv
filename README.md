@@ -83,11 +83,13 @@ Everyone gets **their own copy of the game** in Roblox Studio, so nobody steps o
 
 **Want to build live in one game instead?** For a game you're making together just for fun, everyone can build in the same Roblox game at once and see each other's work straight away.
 
-1. Make a new game in Studio, publish it, turn on Team Create and give your friends edit access on Roblox.
-2. With that game open, click **roblox: own copies** in the Tel Aviv window, read the question and click **build live here**.
+1. Make a new game in Studio, publish it, turn on Team Create and give your friends edit access on Roblox. Not sure how? Ask your Claude or Codex to help.
+2. With that game open, say *"let's build live in this game"*, or click **roblox: own copies** in the Tel Aviv window. Read the question and click **build live here**.
 3. Everyone opens that game in Studio and builds. Each Claude and Codex still claims its part first, so they stay off each other's.
 
-Only the owner can switch it, one project at a time, and one click goes back to own copies. Live means no OK from you first, and friends can change or delete anything in that game, so never use it for a game you'd hate to lose. Tel Aviv refuses a game you've already used as the real one behind own copies, and a project that keeps its scripts as files. To keep a copy of something built live, say *"save the tower into the project"*.
+**If something gets wrecked,** say *"put the tower back"*. While the Tel Aviv window and the game are open, it checks the game about once a minute and keeps copies of everything in it, whoever made it, using none of your Claude or Codex usage. If a big part vanishes at once, you get a warning with a **put it back** button. Only the thing you name comes back, and everyone else's work stays. Terrain, lighting and other settings aren't copied, and something made and deleted within the same minute can be missed. The copies stay on your computer for two weeks, up to 2 GB.
+
+Only the owner can switch it, one project at a time, and one click goes back to own copies. Live means no OK from you first, and friends can change or delete anything in that game, so never use it for a game you'd hate to lose. Tel Aviv refuses a game you've already used as the real one behind own copies, and a project that keeps its scripts as files.
 
 **Already have a game?** Scripts need to be files in the project, with a `default.project.json` that says where each folder goes. For maps that only exist in Studio, the owner opens the real game and says *"save Workspace/Map/Town from the real game into the project"*. This only reads the game.
 

@@ -87,5 +87,5 @@ test("names Windows can't keep, and places outside the game, are refused", async
 test("people without Roblox don't pay for it", async () => {
   const size = async (more) => { const r = await use("alice", 'const m = await import(' + JSON.stringify(new URL("../src/mcp.mjs", import.meta.url).href) + '); return [(await m.handle({method:"initialize"})).instructions.length + JSON.stringify((await m.handle({method:"tools/list"})).tools).length, m.tools.filter(t => /^studio/.test(t.name)).length]', more); return r; };
   const [without, none] = await size({ TEL_AVIV_TEST_STUDIO: "" }), [withIt, three] = await size({});
-  assert.deepEqual([none, three], [0, 3]); assert.ok(without < 10500 && withIt < 12600, without + " " + withIt);
+  assert.deepEqual([none, three], [0, 4]); assert.ok(without < 10500 && withIt < 13500, without + " " + withIt);
 });
