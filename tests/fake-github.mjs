@@ -54,6 +54,7 @@ export function fakeGitHub(people) {
       rows.push({ user: { login: who }, body: body.body });
       return send(rows.at(-1), 201);
     }
+    if (m && req.method === "GET") return db.issues[m[1] - 1] ? send(db.issues[m[1] - 1]) : send({ message: "Not Found" }, 404);
     if (m && req.method === "PATCH") {
       const i = db.issues[m[1] - 1];
       if (body.body !== undefined) { i.body = body.body; i.edited = true; }

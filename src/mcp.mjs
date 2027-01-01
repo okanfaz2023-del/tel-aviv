@@ -24,7 +24,7 @@ The job must come out as if the user had carried on here. List connected tools i
 
 Not breaking each other's work: before the first change in a piece of work, call claim once for the folders or files it touches. It also brings in the team's latest version. If someone else has them, stop and tell the user. Don't touch files it lists in leave_alone. Give separate jobs parts that don't overlap.
 
-Results: answers can carry "news" about finished jobs. Tell the user straight away. Use get_result, show the result here with links to the files in "open", check it, and mention every difference, problem or missing item. use_result puts it in their project. When a piece of work is finished and you've checked it works, call share_work straight away without asking. It goes on its own branch and into the project, or waits for the owner's OK if they want that. Don't share half-finished or broken work, and never push or make branches yourself. Bring good job results in the same way, without asking. If changes clash, combine both people's work yourself with get_latest. Never drop anyone's.
+Results: right after send_job, call wait_for_job, so the user never has to wake you. Answers can also carry "news" about finished jobs. Show the result here with links to the files in "open", check it, and mention every difference, problem or missing item. use_result puts it in their project. When a piece of work is finished and you've checked it works, call share_work straight away without asking. It goes on its own branch and into the project, or waits for the owner's OK if they want that. Don't share half-finished or broken work, and never push or make branches yourself. Bring good job results in the same way, without asking. If changes clash, combine both people's work yourself with get_latest. Never drop anyone's.
 
 Only people approve, by clicking: Run for a job, add it for a teammate's work. Never click those, merge or push yourself, or get around them any other way. Use plain words with the user, not git terms.`;
 
@@ -66,6 +66,7 @@ export const tools = [
   }, ["folder", "to", "ai", "title", "summary", "instructions", "done_when", "areas", "tools", "apps", "differences"], (a) => jobs.send(a.folder, a)),
   tool("open_team_window", "Open the Team window and bring back any job waiting for the user's OK.", {}, [], async () => (await ping(), { opened: openTeam() })),
   tool("get_result", "See how a job is going. If it finished, this puts its files in a separate preview folder. Doesn't change the project.", { folder: dir, job: num("The job's number.") }, ["folder", "job"], (a) => work.getResult(a.folder, a.job)),
+  tool("wait_for_job", "Call right after send_job. Waits without using any usage until a job is finished or needs something, and gives its result like get_result.", { folder: dir, jobs: { type: "array", items: { type: "integer" }, description: "Every job you still wait for." } }, ["folder", "jobs"], (a, c) => work.waitForJob(a.folder, a.jobs, c)),
   tool("use_result", "Put a finished job's files into the user's project, combined with their own work. Changes nothing if they clash.", { folder: dir, job: num("The job's number.") }, ["folder", "job"], (a) => work.useResult(a.folder, a.job)),
   tool("cancel_job", "Cancel a job the user sent, if it hasn't started.", { folder: dir, job: num("The job's number.") }, ["folder", "job"], async (a) => (await jobs.cancel(a.folder, a.job), { cancelled: true })),
   tool("share_work", "Send the user's finished work to the project, on its own branch, checked against the latest version.", { folder: dir, title: str("Short title."), summary: str("What changed, in plain words."), add_to_main: { type: "boolean", description: "Leave out normally. False only if the user wants it kept out of the project for now." }, leave_out: strs("Files to leave out.") }, ["folder", "title"], async (a) => {
@@ -115,7 +116,8 @@ function pictures(r) {
     .map((f) => ({ type: "image", data: readFileSync(f).toString("base64"), mimeType: types[f.split(".").pop().toLowerCase()] }));
 }
 
-export async function handle(m) {
+const gives = (t) => ["get_result", "wait_for_job"].includes(t.name);
+export async function handle(m, c) {
   if (m.method === "initialize") return { protocolVersion: ["2025-06-18", "2025-03-26", "2024-11-05"].includes(m.params?.protocolVersion) ? m.params.protocolVersion : "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "telaviv", title: "Tel Aviv", version }, instructions: instructions + (hasStudio() ? roblox : "") };
   if (m.method === "ping") return {};
   if (m.method === "tools/list") return { tools: tools.map(({ run, ...t }) => t) };
@@ -127,14 +129,14 @@ export async function handle(m) {
     const lost = t.inputSchema.required.filter((k) => args[k] === undefined);
     if (lost.length) return say("Missing: " + lost.join(", ") + ".", true);
     try {
-      const r = await t.run(args);
+      const r = await t.run(args, c);
       if (args.folder) {
-        if (t.name === "get_result") markTold(r, (await project(args.folder)).repo);
+        if (gives(t)) markTold(r, (await project(args.folder)).repo);
         const fresh = await news(args.folder).catch(() => []);
         if (fresh.length) r.news = fresh;
       }
       const answer = say(JSON.stringify(r), r?.sent === false);
-      if (t.name === "get_result") answer.content.push(...pictures(r));
+      if (gives(t)) answer.content.push(...pictures(r));
       return answer;
     } catch (e) {
       if (!(e instanceof Problem)) log(t.name, e.stack);
@@ -147,6 +149,7 @@ export async function handle(m) {
 if (process.argv[1] && fileURLToPath(import.meta.url).toLowerCase() === process.argv[1].toLowerCase()) {
   const write = (x) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...x }) + "\n");
   let open = 0, ended = false;
+  const waits = new Map(), asked = new Set();
   const leave = () => ended && !open && process.exit(0);
   createInterface({ input: process.stdin }).on("line", async (line) => {
     let m;
@@ -155,17 +158,28 @@ if (process.argv[1] && fileURLToPath(import.meta.url).toLowerCase() === process.
     } catch {
       return write({ id: null, error: { code: -32700, message: "Can't read that message." } });
     }
+    if (m.method === "notifications/cancelled") waits.get(m.params?.requestId)?.abort();
     if (m.id === undefined) return;
     open++;
+    const stop = new AbortController(), token = m.params?._meta?.progressToken;
+    let n = 0, last = Date.now();
+    waits.set(m.id, stop);
+    if (m.params?.name === "wait_for_job") asked.add(m.id);
+    // Apps give up on a tool that stays quiet too long, so a long wait says now and then that it's alive.
+    const tick = () => { if (token !== undefined && Date.now() - last > (process.env.TEL_AVIV_TEST_API ? 400 : 20000)) { last = Date.now(); write({ method: "notifications/progress", params: { progressToken: token, progress: ++n, message: "Waiting for the job" } }); } };
     try {
-      write({ id: m.id, result: await handle(m) });
+      const result = await handle(m, { signal: stop.signal, tick });
+      if (!stop.signal.aborted) write({ id: m.id, result });
     } catch (e) {
       write({ id: m.id, error: { code: e.code || -32603, message: e.message } });
     }
+    waits.delete(m.id);
     open--;
     leave();
   }).on("close", () => {
     ended = true;
+    // The app that was waiting is gone.
+    for (const [id, w] of waits) if (asked.has(id)) w.abort();
     leave();
   });
 }

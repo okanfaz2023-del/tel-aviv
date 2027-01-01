@@ -1,6 +1,7 @@
 // Puts Tel Aviv on this computer and connects it to Claude and Codex.
 import { spawn } from "node:child_process";
-import { cpSync, rmSync, existsSync, renameSync, readdirSync, rmdirSync } from "node:fs";
+import { cpSync, rmSync, existsSync, renameSync, readdirSync, rmdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { home, place, folder, writeJson, log, wait } from "./util.mjs";
@@ -67,6 +68,17 @@ if (!remove && resolve(source) !== resolve(app)) {
   }
 }
 const entry = join(app, "src", "mcp.mjs");
+// Codex gives up on any tool after a minute. Waiting for a job takes longer. Only our own part of the file changes.
+function patient() {
+  try {
+    const file = join(process.env.CODEX_HOME || join(homedir(), ".codex"), "config.toml"), text = readFileSync(file, "utf8");
+    const at = /^\[mcp_servers\.telaviv\][^\S\n]*\r?\n(?:(?!\[)[^\n]*(?:\n|$))*/m.exec(text);
+    if (!at || !at[0].includes(entry) || /^tool_timeout_sec/m.test(at[0])) return;
+    const line = text.includes("\r\n") ? "\r\n" : "\n", body = at[0].trimEnd();
+    writeFileSync(file + ".telaviv", text.slice(0, at.index) + body + line + "tool_timeout_sec = 43200" + (at[0].slice(body.length) || line) + text.slice(at.index + at[0].length));
+    renameSync(file + ".telaviv", file);
+  } catch (e) { log("patient", e.message); }
+}
 let connected = 0;
 for (const ai of ["codex", "claude"]) {
   const bin = await program(ai);
@@ -82,6 +94,7 @@ for (const ai of ["codex", "claude"]) {
   }
   const r = await ask("add", ...(ai === "claude" ? ["--scope", "user"] : []), "telaviv", "--", process.execPath, entry);
   if (r.code === 0) connected++;
+  if (r.code === 0 && ai === "codex") patient();
   say(title[ai] + (r.code === 0 ? ": connected." : ": couldn't connect. " + r.out.trim().slice(-300)));
 }
 // An early version started with Windows. Take that away if it's there.

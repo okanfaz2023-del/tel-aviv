@@ -2,7 +2,7 @@
 import { existsSync, readdirSync, mkdirSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { homedir } from "node:os";
-import { need, newId, saveProject, folder, readJson, writeJson, place, Problem } from "./util.mjs";
+import { need, newId, saveProject, folder, readJson, writeJson, place, Problem, wait } from "./util.mjs";
 import * as gh from "./github.mjs";
 import { git, project, repoName, repoUrl, mainBranch, fetchRef, snapshot, checkOutgoing, pushNew, combine, moveFiles, changed, keepMine, remember, startOf } from "./git.mjs";
 import { busy, claim, release, look, overlap, called, readComputers, stateOf, states, unpack, label, setState, shareComputer } from "./jobs.mjs";
@@ -96,6 +96,30 @@ export async function getResult(path, number) {
     out.changes = (await git(x.root, ["diff", "--stat=100", x.job.commit, x.result.commit])).slice(-4000);
   }
   return out;
+}
+
+// Stays open until one of these jobs is finished or needs something, so the AI that sent it carries on
+// by itself. Nothing is asked of Claude or Codex meanwhile, and unchanged answers don't count on GitHub.
+export async function waitForJob(path, numbers, { signal, tick = () => {}, limit = 11 * 3600000 } = {}) {
+  const { repo } = await project(path), pause = process.env.TEL_AVIV_TEST_API ? 300 : 8000;
+  const left = [...new Set(numbers)];
+  need(left.length, "Say which jobs to wait for.");
+  for (const end = Date.now() + limit; Date.now() < end && !signal?.aborted; await wait(pause)) {
+    for (const n of left) {
+      let i;
+      try { i = await gh.call("GET", "/repos/" + repo + "/issues/" + n); } catch (e) {
+        need(![401, 404, 410].includes(e.status), "GitHub can't find job " + n + " any more.");
+        continue; // Offline for a moment. Keep waiting.
+      }
+      const state = stateOf(i.labels);
+      need(state !== "unknown", n + " isn't a job.");
+      if (["waiting", "running"].includes(state) && i.state !== "closed") continue;
+      const others = left.filter((x) => x !== n);
+      return { ...(await getResult(path, n)), still_waiting_for: others.length ? others : undefined, next: (state === "setup" ? "Tell the user what's missing there, then wait for this job again. It starts once that's fixed." : "Carry on now without being asked.") + (others.length ? " Then call wait_for_job for the rest." : "") };
+    }
+    tick();
+  }
+  return { still_waiting_for: left, next: "Call wait_for_job again." };
 }
 
 export async function useResult(path, number) {

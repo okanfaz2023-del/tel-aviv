@@ -19,7 +19,7 @@ hub.db.compare = (range) => {
   return { status: list.length ? "ahead" : "identical", commits: list.map((l) => ({ sha: l.split("|")[0], commit: { message: l.split("|")[1] } })), files: at("diff", "--name-only", from, "main").split("\n").filter(Boolean).map((filename) => ({ filename })) };
 };
 after(() => { hub.server.close(); hub.server.closeAllConnections(); rmSync(box, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
-const env = { ...process.env, TEL_AVIV_HOME: home, TEL_AVIV_TEST_API: hub.url, TEL_AVIV_TEST_USER: "jake", TEL_AVIV_TEST_APP: bare, TEL_AVIV_TEST_CODEX: join(here, "fake-codex.mjs"), TEL_AVIV_TEST_CLAUDE: join(here, "fake-codex.mjs") };
+const env = { ...process.env, TEL_AVIV_HOME: home, TEL_AVIV_TEST_API: hub.url, TEL_AVIV_TEST_USER: "jake", TEL_AVIV_TEST_APP: bare, CODEX_HOME: join(box, "codex"), TEL_AVIV_TEST_CODEX: join(here, "fake-codex.mjs"), TEL_AVIV_TEST_CLAUDE: join(here, "fake-codex.mjs") };
 const node = (...a) => new Promise((ok) => { const c = spawn(process.execPath, a, { env, cwd: box, windowsHide: true }); let out = ""; c.stdout.on("data", (d) => (out += d)); c.stderr.on("data", (d) => (out += d)); c.on("close", (code) => ok({ code, out })); });
 const installed = async (code) => { const r = await node("--input-type=module", "-e", `import(${JSON.stringify("file:///" + app.replaceAll("\\", "/") + "/src/update.mjs")}).then(async (u) => { console.log(JSON.stringify(await (${code})(u).catch((e) => ({ error: e.message })) ?? null)); process.exit(0); })`); return JSON.parse(r.out.trim().split("\n").at(-1)); };
 const newer = () => installed("(u) => u.newer()");
@@ -32,9 +32,16 @@ test("a new version is offered, and one click installs it", async () => {
   for (const x of ["src", "package.json", "install.ps1", "README.md"]) cpSync(join(here, "..", x), join(work, x), { recursive: true });
   git("-C", work, "remote", "add", "origin", bare);
   const first = release("README.md", "\n", "First");
+  // Somebody's own Codex settings, with our part in the middle.
+  mkdirSync(join(box, "codex"), { recursive: true });
+  const before = "model = 'x'\r\n\r\n[mcp_servers.telaviv]\r\ncommand = 'node'\r\nargs = ['" + join(app, "src", "mcp.mjs") + "']\r\n\r\n[mcp_servers.blender]\r\ncommand = 'b'\r\n";
+  writeFileSync(join(box, "codex", "config.toml"), before);
   const r = await node(join(work, "src", "setup.mjs"), "--no-shortcut");
   assert.equal(r.code, 0, r.out);
   assert.equal(version(), first);
+  // Codex is allowed to wait for a job, and nothing else in there changes.
+  const settings = readFileSync(join(box, "codex", "config.toml"), "utf8");
+  assert.equal(settings, before.replace("mcp.mjs']\r\n", "mcp.mjs']\r\ntool_timeout_sec = 43200\r\n"));
   assert.equal(await newer(), null);
   release("README.md", "\nmore words\n", "Words");
   assert.equal(await newer(), null, "nobody is bothered about the readme");

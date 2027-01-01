@@ -59,7 +59,7 @@ Open Tel Aviv from the desktop icon and keep it open while you work. It's only o
 When it starts something, it takes that part so nobody else works on it, and gets the latest version. When it's finished, the work goes to the team by itself. You can also say:
 
 - "Who's working on what?"
-- "Send this part to Jake's Codex." Jake clicks **Run** once, and the result comes back to you.
+- "Send this part to Jake's Codex." Jake clicks **Run** once, and the result comes back to you. Your Claude or Codex waits for it and carries on by itself, without using any usage while it waits. Just leave it open. If you close it, it hears about the job next time you talk to it.
 - "How's the job going?"
 - "Undo Sam's shop change."
 
@@ -90,6 +90,8 @@ Everyone gets **their own copy of the game** in Roblox Studio, so nobody steps o
 **If something gets wrecked,** say *"put the tower back"*. While the Tel Aviv window and the game are open, it checks the game about once a minute and keeps copies of everything in it, whoever made it, using none of your Claude or Codex usage. If a big part vanishes at once, you get a warning with a **put it back** button. Only the thing you name comes back, and everyone else's work stays. Terrain, lighting and other settings aren't copied, and something made and deleted within the same minute can be missed. The copies stay on your computer for two weeks, up to 2 GB.
 
 Only the owner can switch it, one project at a time, and one click goes back to own copies. Live means no OK from you first, and friends can change or delete anything in that game, so never use it for a game you'd hate to lose. Tel Aviv refuses a game you've already used as the real one behind own copies, and a project that keeps its scripts as files.
+
+**Want to test a friend's work first?** With own copies, clicking **add it** puts it in the project, not in your real game. Say *"get the latest and open our game in Studio"* and try it in your own copy. Like it? Do step 4. Don't? Say *"undo Jake's tower"*.
 
 **Already have a game?** Scripts need to be files in the project, with a `default.project.json` that says where each folder goes. For maps that only exist in Studio, the owner opens the real game and says *"save Workspace/Map/Town from the real game into the project"*. This only reads the game.
 

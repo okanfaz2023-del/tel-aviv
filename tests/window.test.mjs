@@ -53,7 +53,7 @@ test("what every chat has to read stays small", async () => {
   process.env.TEL_AVIV_TEST_API ??= "none";
   const { handle, tools } = await import("../src/mcp.mjs");
   const size = (await handle({ method: "initialize" })).instructions.length + JSON.stringify((await handle({ method: "tools/list" })).tools).length;
-  assert.ok(size < 10500, "now " + size + " letters");
+  assert.ok(size < 11100, "now " + size + " letters");
   assert.ok(!tools.some((t) => /progress/.test(t.name)), "nothing asks the AI to keep notes");
 });
 

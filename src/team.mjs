@@ -243,10 +243,11 @@ async function main() {
       const live = seen.get(repo)?.data.rules.live;
       if (!live || !hasStudio()) continue;
       try {
-        const had = copied.has(live.id), r = await watch(live);
+        const r = await watch(live);
         copied.set(live.id, Date.now());
         if (r.lost) await reading, await read();
-        else if (!had) status = "";
+        // The first copies can be done before or after the line about going live is shown.
+        else if (status.startsWith("everyone now builds live")) status = "";
         draw();
       } catch (e) {
         if (!(e instanceof Problem)) log("copies", e.stack);
