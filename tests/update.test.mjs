@@ -1,7 +1,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, realpathSync, cpSync, readFileSync, writeFileSync, existsSync, rmSync, appendFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, cpSync, readFileSync, writeFileSync, existsSync, rmSync, readdirSync, mkdirSync, appendFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,7 +29,7 @@ const version = () => JSON.parse(readFileSync(join(app, "installed.json"), "utf8
 
 test("a new version is offered, and one click installs it", async () => {
   git("init", "-q", "--bare", "-b", "main", bare); git("init", "-q", "-b", "main", work);
-  for (const x of ["src", "package.json", "install.ps1", "README.md"]) cpSync(join(here, "..", x), join(work, x), { recursive: true });
+  for (const x of ["src", "package.json", "install.ps1", "get.ps1", "remove.ps1", "README.md"]) cpSync(join(here, "..", x), join(work, x), { recursive: true });
   git("-C", work, "remote", "add", "origin", bare);
   const first = release("README.md", "\n", "First");
   const r = await node(join(work, "src", "setup.mjs"), "--no-shortcut");
@@ -69,4 +69,26 @@ test("only versions from the real place are installed", async () => {
   assert.match((await click(git("-C", work, "rev-parse", "HEAD"))).error, /isn't there any more/);
   assert.match((await click("--upload-pack=x")).error, /can't be found/);
   assert.equal(version(), good);
+});
+
+// Exactly what the one-line commands do: read the script as text and run it.
+const line = (file) => new Promise((ok) => { const c = spawn("powershell.exe", ["-NoProfile", "-Command", "Get-Content -Raw '" + join(work, file) + "' | iex; 'terminal still open'"], { env, cwd: box, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] }); let out = ""; c.stdout.on("data", (d) => (out += d)); c.stderr.on("data", (d) => (out += d)); c.on("close", () => ok(out)); });
+
+test("one line removes it, and one line installs it", async () => {
+  git("-C", work, "checkout", "-q", "main");
+  mkdirSync(join(home, "safe"), { recursive: true }); writeFileSync(join(home, "safe", "backup.txt"), "mine");
+  let out = await line("remove.ps1");
+  assert.match(out, /Kept: backups of your project/); assert.match(out, /terminal still open/);
+  assert.deepEqual(readdirSync(home), ["safe"], "only the backup is left");
+  out = await line("remove.ps1");
+  assert.match(out, /isn't installed/);
+  rmSync(join(home, "safe"), { recursive: true });
+  out = await line("get.ps1");
+  assert.match(out, /Codex: connected[^]*Claude: connected[^]*Next: restart[^]*terminal still open/, out);
+  assert.equal(version(), git("-C", work, "rev-parse", "HEAD"));
+  out = await line("get.ps1");
+  assert.match(out, /Done\./, "running it again is fine");
+  out = await line("remove.ps1");
+  assert.match(out, /Nothing of it is left/, out);
+  assert.ok(!existsSync(home));
 });

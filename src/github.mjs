@@ -84,6 +84,8 @@ export const pullFiles = (repo, number) => pages(at(repo) + "/pulls/" + number +
 export const pull = (repo, number) => call("GET", at(repo) + "/pulls/" + number);
 export const addRepo = (data) => call("POST", "/user/repos", data);
 export const invite = (repo, login) => call("PUT", at(repo) + "/collaborators/" + encodeURIComponent(login), { permission: "push" });
+export const invitations = () => call("GET", "/user/repository_invitations?per_page=100");
+export const accept = (id) => call("PATCH", "/user/repository_invitations/" + id);
 export const activity = (repo, branch) => call("GET", at(repo) + "/activity?per_page=100&ref=" + encodeURIComponent("refs/heads/" + branch));
 export const comments = (repo, number) => pages(at(repo) + "/issues/" + number + "/comments");
 export const addIssue = (repo, data) => call("POST", at(repo) + "/issues", data);

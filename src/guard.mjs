@@ -43,7 +43,8 @@ export async function shareProject(path, { people = [] }) {
   }
   return {
     team_copy: team, invited, real_project: real + " is not shared with anyone",
-    tell_the_user: "Friends accept GitHub's invite, then tell their own Claude or Codex: connect " + team + " to Tel Aviv. They can see everything in the team copy, including its older versions.",
+    tell_the_user: "Give the user message_for_friends to send. Friends can see everything in the team copy, including its older versions.",
+    message_for_friends: "1. Open PowerShell and paste: irm https://raw.githubusercontent.com/okanfaz2023-del/tel-aviv/main/get.ps1 | iex\n2. Restart Claude and Codex.\n3. Tell your Claude or Codex: connect " + team + " to Tel Aviv",
   };
 }
 export async function isTeam(repo) {

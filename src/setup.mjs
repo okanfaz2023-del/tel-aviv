@@ -1,6 +1,6 @@
 // Puts Tel Aviv on this computer and connects it to Claude and Codex.
 import { spawn } from "node:child_process";
-import { cpSync, rmSync, existsSync, renameSync } from "node:fs";
+import { cpSync, rmSync, existsSync, renameSync, readdirSync, rmdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { home, place, folder, writeJson, log, wait } from "./util.mjs";
@@ -95,8 +95,13 @@ if (shortcut) {
   }
 }
 if (remove) {
-  if (existsSync(app)) rmSync(app, { recursive: true, force: true });
-  say("Tel Aviv was removed. Your projects and job results were left alone in " + home + ".");
+  // Only Tel Aviv's own working files go. Backups and job results belong to the person.
+  const keep = ["safe", "results", "jobs"].filter((x) => existsSync(place(x)) && readdirSync(place(x)).length);
+  const gone = ["app", "app-new", "app-old", "update", "tmp", "neutral", "nobody", "safe", "results", "jobs", ...(keep.includes("jobs") ? [] : ["repos"]), "config.json", "guard.json", "hidden.json", "news.json", "safe.json", "updated.json", "ledger.json", "tel-aviv.log"];
+  for (const x of gone) if (!keep.includes(x)) rmSync(place(x), { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+  if (existsSync(home) && !readdirSync(home).length) rmdirSync(home);
+  const named = { safe: "backups of your project", results: "files from jobs", jobs: "job folders" };
+  say("Tel Aviv was removed." + (keep.length ? " Kept: " + keep.map((x) => named[x]).join(", ") + ", in " + home + ". Delete that folder if you don't want them." : " Nothing of it is left.") + " Your own projects weren't touched. Restart Claude and Codex.");
 } else {
   say(connected ? "Done. Restart Claude and Codex. Tel Aviv is on only while its window is open." : "Tel Aviv was copied, but it isn't connected to Claude or Codex.");
   process.exitCode = connected ? 0 : 1;

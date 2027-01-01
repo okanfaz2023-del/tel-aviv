@@ -4,11 +4,29 @@ Work on one project together, each from your own Claude or Codex. Say "send the 
 
 ## Install
 
-Paste this into Claude or Codex. Swap OWNER/NAME for the project you were invited to:
+Open PowerShell and paste this line:
 
-> Download Tel Aviv from https://github.com/okanfaz2023-del/tel-aviv into a temporary folder and run its install.ps1. If Git or Node is missing, ask me before installing it. Then tell me to restart you, and after that connect my project OWNER/NAME to Tel Aviv.
+```powershell
+irm https://raw.githubusercontent.com/okanfaz2023-del/tel-aviv/main/get.ps1 | iex
+```
 
-**Updates:** when there's a new version, the Tel Aviv window shows **new version ready. update**. Click it once. The window closes and comes back on the new version. If a new version doesn't start, you keep the one you had.
+Restart Claude and Codex, then tell either one: *connect me to Tel Aviv*. It finds your invitation by itself.
+
+Or have your Claude or Codex do it:
+
+> Install Tel Aviv from https://github.com/okanfaz2023-del/tel-aviv by running its get.ps1. If Git or Node is missing, ask me before installing it. Then tell me to restart you.
+
+## Remove
+
+```powershell
+irm https://raw.githubusercontent.com/okanfaz2023-del/tel-aviv/main/remove.ps1 | iex
+```
+
+It disconnects Claude and Codex and takes off the icon and the program. Your projects, backups and job results stay.
+
+## Updates
+
+When there's a new version, the Tel Aviv window shows **new version ready. update**. Click it once. The window closes and comes back on the new version. If a new version doesn't start, you keep the one you had.
 
 Needs Windows, and a GitHub account with access to the private project.
 
@@ -48,4 +66,4 @@ You don't have to ask for the rest. When your AI starts something it takes that 
 - Each computer shares the names of its connected tools and a few known programs with the team. Your team also sees the name of what you're working on. Nothing else about your computer or chat is shared unless you send it in a job.
 - Tel Aviv never sees or saves a Claude or Codex login. GitHub's sign-in stays in Git's own storage.
 
-Remove it with `install.ps1 -Remove`. Test it with `npm test`.
+Test it with `npm test`.

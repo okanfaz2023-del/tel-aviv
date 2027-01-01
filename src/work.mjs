@@ -2,7 +2,7 @@
 import { existsSync, readdirSync, mkdirSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { homedir } from "node:os";
-import { need, newId, saveProject, folder, readJson, writeJson, place } from "./util.mjs";
+import { need, newId, saveProject, folder, readJson, writeJson, place, Problem } from "./util.mjs";
 import * as gh from "./github.mjs";
 import { git, project, repoName, repoUrl, mainBranch, fetchRef, snapshot, checkOutgoing, pushNew, combine, moveFiles, changed, keepMine } from "./git.mjs";
 import { busy, claim, release, look, overlap, readComputers, stateOf, states, unpack, label, setState, shareComputer } from "./jobs.mjs";
@@ -16,10 +16,22 @@ export async function connect({ folder: path, repo, name }) {
     found = await project(path).catch(() => null);
   }
   const wanted = repo ? (repoName(repo) || (/^[\w-]+\/[\w.-]+$/.test(repo) ? repo.toLowerCase() : null)) : found?.repo;
-  need(wanted, "Say which GitHub project this is, like owner/name.");
+  need(wanted || !repo, "Say which GitHub project this is, like owner/name.");
   need(!found || found.repo === wanted, "That folder already belongs to a different project: " + found?.repo + ".");
   const login = await gh.me({ login: true });
-  const info = await gh.repoInfo(wanted);
+  if (!wanted) {
+    // A friend doesn't have to know the project's exact name. Their invitation says it.
+    const waiting = (await gh.invitations()).filter((i) => !i.expired);
+    need(waiting.length, "There's no invitation waiting for " + login + ". Ask the project's owner to tell their Claude or Codex: share this project with " + login + ".");
+    throw new Problem("Invitations waiting: " + waiting.map((i) => i.repository.full_name + " from " + i.inviter?.login).join(", ") + ". Ask the user if they want to join, then call this again with that repo.");
+  }
+  let info = await gh.repoInfo(wanted, { missing: null });
+  if (!info) {
+    const mine = (await gh.invitations()).find((i) => !i.expired && i.repository.full_name.toLowerCase() === wanted);
+    need(mine, login + " doesn't have access to " + wanted + ". Ask its owner to tell their Claude or Codex: share this project with " + login + ".");
+    await gh.accept(mine.id);
+    info = await gh.repoInfo(wanted);
+  }
   need(info.permissions?.push, login + " can't change " + wanted + " yet. Ask its owner to add them on GitHub.");
   need(info.private, wanted + " is public, so jobs and unfinished work would be visible to everyone. Make it private on GitHub first.");
   // Never work straight in a project that several people can change. That's what the team copy is for.

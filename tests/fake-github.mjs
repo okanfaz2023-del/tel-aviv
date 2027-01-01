@@ -32,6 +32,9 @@ export function fakeGitHub(people) {
     const asked = /^\/repos\/team\/game\/collaborators\/(.+)$/.exec(path);
     if (asked && req.method === "PUT") { (db.invited ||= []).push(asked[1]); return send({}, 201); }
     if (path.includes("/tel-aviv/compare/")) { const r = db.compare?.(path.split("/compare/")[1]); return r ? send(r) : send({ message: "Not Found" }, 404); }
+    if (path === "/user/repository_invitations") return send((db.waiting || []).filter((i) => i.for === who));
+    if (path.startsWith("/user/repository_invitations/")) { db.waiting = db.waiting.filter((i) => i.for !== who || String(i.id) !== path.split("/").pop()); return send(null, 200); }
+    if (path === "/repos/team/game" && (db.waiting || []).some((i) => i.for === who)) return send({ message: "Not Found" }, 404);
     if (path === "/repos/team/game") return send({ private: true, default_branch: "main", permissions: { push: true } });
     if (path.endsWith("/collaborators")) return send(people.map((login) => ({ login, permissions: { push: true, admin: !db.admins || db.admins.includes(login) } })));
     if (path.endsWith("/issues") && req.method === "POST") {
