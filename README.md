@@ -1,0 +1,47 @@
+# Tel Aviv
+
+Work on one project together, each from your own Claude or Codex. Say "send the shop menu to Jake's Codex", Jake clicks **Run** once, and the result comes back to you.
+
+## Install
+
+Paste this into Claude or Codex. Swap OWNER/NAME for the project you were invited to:
+
+> Download Tel Aviv from https://github.com/okanfaz2023-del/tel-aviv into a temporary folder and run its install.ps1. If Git or Node is missing, ask me before installing it. Then tell me to restart you, and after that connect my project OWNER/NAME to Tel Aviv.
+
+To update, paste it again.
+
+Needs Windows, and a GitHub account with access to the private project.
+
+## Use
+
+Just talk to your Claude or Codex:
+
+- "Who's working on what?"
+- "I'm doing the town map, claim it."
+- "Send this part to Jake's Claude."
+- "How's the job going?" and "Bring it in."
+- "Undo Sam's shop change."
+
+You don't have to ask for the rest. When your AI starts something it takes that part and gets the latest version. When it's finished, the work goes on its own branch and into the project, or to the owner for an OK.
+
+## Keeping the project safe
+
+- **Friends never touch the real project.** Say "share this project with jake". Tel Aviv makes a separate private team copy and invites them to that. The real project stays with its owner alone.
+- **Only approved work reaches it.** The owner's Tel Aviv copies approved work from the team copy into the real project, and keeps another copy of every approved version on the owner's computer. It only adds. It never deletes or rewrites what's there.
+- **The owner decides.** By default, nobody else's work goes in until the owner clicks **add it**. The window says how many files it adds, changes and deletes.
+- **Automatic is a choice.** The owner can let finished work in by itself, per project, at the bottom right of the window.
+- **Two people, one file.** Both are warned. If the same lines changed, nothing is replaced until both versions are combined.
+- **Undo.** Any merged piece can be taken out again without losing later work.
+- **If someone wrecks the team copy,** everything pauses, nothing spreads to anyone's folder, and the owner can put it back with one click. The real project isn't affected.
+- **Big deletes and rewrites** always need the owner, even on automatic.
+- **Jobs are the one thing to be careful with.** A job runs on your computer with your normal tools. It isn't given your GitHub sign-in and is told to stay in its own folder, but that isn't a lock. Only click Run for people you trust.
+
+## Good to know
+
+- A job runs on the other person's computer and account, with their normal tools. Nothing runs until they click Run.
+- If their computer is missing a tool, the job isn't sent, and you're told what to fix.
+- Jobs, claims and results live in the private GitHub project. Anyone with access to it can read them.
+- Each computer shares the names of its connected tools and a few known programs with the team. Your team also sees the name of what you're working on. Nothing else about your computer or chat is shared unless you send it in a job.
+- Tel Aviv never sees or saves a Claude or Codex login. GitHub's sign-in stays in Git's own storage.
+
+Remove it with `install.ps1 -Remove`. Test it with `npm test`.

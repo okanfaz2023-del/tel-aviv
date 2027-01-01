@@ -1,0 +1,180 @@
+// Runs the Team window: fetches what's happening, draws it, and does what gets clicked.
+import { createServer, connect } from "node:net";
+import { createInterface } from "node:readline";
+import { createHash } from "node:crypto";
+import { spawn } from "node:child_process";
+import { existsSync, rmSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { config, home, folder, newId, writeJson, hide, log, need, wait, Problem } from "./util.mjs";
+import { git, hub, isSha } from "./git.mjs";
+import { preview } from "./work.mjs";
+import { teamData } from "./team-data.mjs";
+import { decide, putBack, setRules, settle } from "./guard.mjs";
+import { Agent, listen } from "./agent.mjs";
+import { closePopups } from "./popup.mjs";
+
+const pipe = "\\\\.\\pipe\\tel-aviv-team-" + createHash("sha256").update(home).digest("hex").slice(0, 16);
+
+// Gets a copy of a shared file to look at. It is only shown in its folder, never started.
+export async function fetchFile(root, m) {
+  need(isSha(m.commit), "That version can't be opened.");
+  const have = () => git(root, ["cat-file", "-e", m.commit + "^{commit}"]).then(() => true, () => false);
+  const from = await hub(root);
+  if (!(await have())) await git(root, ["fetch", "--quiet", "--no-tags", from, m.commit]).catch(() => git(root, ["fetch", "--quiet", "--no-tags", from, "refs/heads/" + m.ref]));
+  need(await have(), "That version isn't on GitHub any more.");
+  const dir = folder("results", m.commit.slice(0, 12));
+  const all = (await git(root, ["diff", "--name-only", "--no-renames", "--diff-filter=AM", "-z", m.commit + "^", m.commit])).split("\0").filter(Boolean);
+  const names = m.path ? [m.path] : all;
+  await preview(root, m.commit, names, dir);
+  return m.path ? join(dir, ...m.path.split("/")) : dir;
+}
+
+async function main() {
+  let at = 0, note = null, problem = "", status = process.env.TEL_AVIV_PRACTICE ? "practice project. the people are pretend and nothing leaves this PC" : "", data = null, closed = false;
+  const file = join(folder("tmp"), "team-" + newId() + ".json");
+  const calm = () => (data?.safe?.state === "safe" ? "your real project is locked. only you can change it" : "on. jobs can reach you while this window is open");
+  const draw = () => !closed && writeJson(file, { data, problem, status: status || calm(), note });
+  const say = (x) => ((note = { id: newId(), ...x }), draw());
+  const server = createServer((s) => {
+    s.on("error", () => {});
+    s.once("data", () => say({ kind: "front" }));
+  });
+  await new Promise((ok) => {
+    // One window is enough. A second click brings the first one forward.
+    server.once("error", () => connect(pipe, function () { this.end("front"); }).on("close", () => process.exit(0)).on("error", () => process.exit(1)));
+    server.listen(pipe, ok);
+  });
+  const repos = () => Object.keys(config().projects || {});
+  const current = () => repos()[at % Math.max(1, repos().length)];
+  const agent = new Agent({ say: (t) => ((status = t), draw()) });
+  // What the owner clicked, in the window or a popup. Only what was on screen counts.
+  const answer = async (repo, n, yes) => {
+    const root = config().projects[repo].folder;
+    status = "working on it...";
+    draw();
+    try {
+      if (n.kind === "approve") status = await decide(root, repo, { number: n.number, sha: n.state, yes });
+      else if (n.kind === "outside") {
+        const r = await putBack(root, repo, { before: n.before, after: n.after, name: "Put back what " + n.who + " changed", fixing: true });
+        need(r.added, "GitHub didn't allow it: " + (r.refused || r.waiting));
+        hide(n.key, n.state);
+        await settle(repo);
+        status = "put back. " + r.files.length + (r.files.length === 1 ? " file" : " files") + " restored";
+      }
+    } catch (e) {
+      if (!(e instanceof Problem)) log("answer", e.stack);
+      status = e instanceof Problem ? e.message : "Something went wrong.";
+    }
+    draw();
+  };
+  const told = new Set();
+  const announce = (repo, needs) => {
+    for (const n of needs) {
+      const id = n.key + n.state;
+      if (!["approve", "outside"].includes(n.kind) || told.has(id) || closed) continue;
+      told.add(id);
+      const ok = n.kind === "approve";
+      agent.popup({
+        from: ok ? n.who + " finished something" : "someone went around you", title: ok ? n.title : n.text, body: n.detail, warn: n.deletes ? "This deletes files. Make sure you expect that." : "",
+        buttons: ok ? [{ text: n.deletes ? "Add it, deletes " + n.deletes : "Add it", value: "yes", main: true }, { text: "Say no", value: "no" }, { text: "Later", value: "later" }] : [{ text: "Put it back", value: "yes", main: true }, { text: "Leave it", value: "later" }],
+      }).then((a) => ["yes", "no"].includes(a) && answer(repo, n, a === "yes").then(read));
+    }
+  };
+  let reading = null;
+  const read = () => (reading ||= (async () => {
+    const repo = current();
+    try {
+      need(repo, "No project is connected yet. Tell your Claude or Codex: connect my project to Tel Aviv.");
+      const fresh = await teamData(repo);
+      if (repo === current()) [data, problem] = [fresh, ""];
+      announce(repo, fresh.needs);
+    } catch (e) {
+      problem = e instanceof Problem ? e.message : "Something went wrong while updating.";
+      if (!(e instanceof Problem)) log("team", e.stack);
+    }
+    draw();
+    reading = null;
+  })());
+  draw();
+  const ps = spawn("powershell.exe", ["-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", join(dirname(fileURLToPath(import.meta.url)), "team.ps1"), "-Data", file, "-Owner", String(process.pid)], { windowsHide: true });
+  ps.stderr.on("data", (d) => log("team window", d));
+  // Closing the window turns Tel Aviv off. A job that is already running finishes
+  // first, and its own small window stays on screen until then.
+  const leave = async () => {
+    if (closed) return;
+    closed = agent.closing = true;
+    rmSync(file, { force: true });
+    server.close();
+    closePopups();
+    while (agent.running) await wait(500);
+    process.exit(0);
+  };
+  ps.on("close", leave);
+  ps.on("error", leave);
+  createInterface({ input: ps.stdout }).on("line", async (line) => {
+    let m;
+    try {
+      m = JSON.parse(line);
+    } catch {
+      return;
+    }
+    const repo = current(), root = config().projects?.[repo]?.folder;
+    try {
+      if (m.type === "project") {
+        at++;
+        data = null;
+        await reading;
+        await read();
+      } else if (m.type === "show") agent.showAll();
+      else if (m.type === "hide") {
+        const n = data?.needs.find((x) => x.key === m.key && !["job", "approve"].includes(x.kind));
+        if (n) hide(n.key, n.state);
+        if (n?.kind === "outside") await settle(repo);
+        await reading;
+        await read();
+      } else if (m.type === "answer") {
+        const n = data?.needs.find((x) => x.key === m.key && x.state === m.state && ["approve", "outside"].includes(x.kind));
+        if (!n) status = "that changed while you were looking. check it again";
+        else await answer(repo, n, m.yes === true);
+        await reading;
+        await read();
+      } else if (m.type === "rules") {
+        await setRules(repo, m.automatic === true);
+        status = m.automatic ? "friends' finished work now goes in by itself" : "friends' work now needs your OK";
+        await reading;
+        await read();
+      } else if (m.type === "open") {
+        status = "opening...";
+        draw();
+        const path = await fetchFile(root, m);
+        status = "opened in File Explorer";
+        draw();
+        if (existsSync(path)) spawn("explorer.exe", [m.path ? '/select,"' + path + '"' : '"' + path + '"'], { windowsVerbatimArguments: true, detached: true, stdio: "ignore" }).on("error", () => {}).unref();
+      }
+    } catch (e) {
+      if (!(e instanceof Problem)) log("team", e.stack);
+      status = e instanceof Problem ? e.message : "Something went wrong.";
+      draw();
+    }
+  });
+  await read();
+  setInterval(() => closed || read(), 12000);
+  // If Tel Aviv was closed during a job and opened again, the earlier one is still
+  // finishing it. Wait for that, so the job isn't mistaken for a broken one.
+  const on = status;
+  while (!closed && !(await listen(agent))) {
+    status = "finishing a job from before. new jobs show up after it";
+    draw();
+    await wait(2000);
+  }
+  if (closed) return;
+  if (status.startsWith("finishing")) status = on;
+  draw();
+  await agent.recover().catch((e) => log("recover", e.message));
+  while (!closed) {
+    await agent.check().catch((e) => log("check", e.message));
+    await wait(15000);
+  }
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();

@@ -1,0 +1,212 @@
+import { spawn } from "node:child_process";
+import { rmSync, lstatSync } from "node:fs";
+import { join, isAbsolute, basename } from "node:path";
+import { stat } from "node:fs/promises";
+import { Problem, need, newId, folder, config } from "./util.mjs";
+import { secretName, secretText, maxFile } from "./safety.mjs";
+
+export const isSha = (x) => /^[0-9a-f]{40}$/.test(x || "");
+const person = {
+  GIT_AUTHOR_NAME: "Tel Aviv",
+  GIT_AUTHOR_EMAIL: "tel-aviv@users.noreply.github.com",
+  GIT_COMMITTER_NAME: "Tel Aviv",
+  GIT_COMMITTER_EMAIL: "tel-aviv@users.noreply.github.com",
+};
+
+// Runs git without a shell, so file names can never become commands.
+export function git(cwd, args, { env = {}, input, ok = [0], raw = false, login = false } = {}) {
+  return new Promise((resolve, reject) => {
+    const clean = { ...process.env };
+    for (const k of Object.keys(clean)) if (/^GIT_/i.test(k) && k !== "GIT_CONFIG_GLOBAL") delete clean[k];
+    const child = spawn(
+      "git",
+      ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false", "-c", "core.longpaths=true", ...args],
+      {
+        cwd,
+        windowsHide: true,
+        env: { ...clean, ...person, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: login ? "auto" : "never", ...env },
+      },
+    );
+    const out = [], err = [];
+    child.stdout.on("data", (d) => out.push(d));
+    child.stderr.on("data", (d) => err.push(d));
+    child.on("error", () => reject(new Problem("Git isn't installed on this computer. Install Git for Windows, then try again.")));
+    child.stdin.on("error", () => {});
+    child.stdin.end(input);
+    child.on("close", (code) => {
+      const text = Buffer.concat(out);
+      if (ok.includes(code)) return resolve(raw ? { code, text: text.toString("utf8") } : text.toString("utf8").trim());
+      const e = new Problem("Git could not finish (" + args.find((a) => !a.startsWith("-")) + "): " + Buffer.concat(err).toString("utf8").trim().slice(-600));
+      e.code = code;
+      reject(e);
+    });
+  });
+}
+const list = (text) => text.split("\0").filter(Boolean);
+
+export function repoName(url) {
+  const m = /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(url || "");
+  if (m) return m[1].toLowerCase();
+  // Local test repositories only.
+  if (url && url === process.env.TEL_AVIV_TEST_REAL) return "owner/real";
+  const t = process.env.TEL_AVIV_TEST_REMOTE;
+  if (t && url === t) return "team/game";
+  return null;
+}
+export const repoUrl = (repo) => (repo === "owner/real" && process.env.TEL_AVIV_TEST_REAL) || process.env.TEL_AVIV_TEST_REMOTE || "https://github.com/" + repo + ".git";
+
+// An owner's folder belongs to their real project, but the team only ever meets in a
+// separate team copy. Everything Tel Aviv does goes to that copy. See guard.mjs.
+const originOf = async (root) => repoName(await git(root, ["remote", "get-url", "origin"]).catch(() => ""));
+export async function hub(root) {
+  const team = config().vault?.[await originOf(root)];
+  return team ? repoUrl(team) : "origin";
+}
+
+// Finds the project a folder belongs to.
+export async function project(path) {
+  need(path && isAbsolute(path), "Give the full path of the project folder.");
+  let root;
+  try {
+    root = await git(path, ["rev-parse", "--show-toplevel"]);
+  } catch (e) {
+    throw /isn't installed/.test(e.message) ? e : new Problem("That folder isn't connected to a GitHub project yet. Use connect_project first.");
+  }
+  const real = await originOf(root), repo = config().vault?.[real] || real;
+  need(repo, "This project isn't linked to GitHub. Use connect_project first.");
+  return { root, repo, real };
+}
+
+export async function mainBranch(root) {
+  const line = await git(root, ["ls-remote", "--symref", await hub(root), "HEAD"]);
+  const m = /^ref: refs\/heads\/(\S+)\s+HEAD/m.exec(line);
+  need(m, "The GitHub project is empty. Add a first file to it, then try again.");
+  return m[1];
+}
+export async function fetchRef(root, ref) {
+  await git(root, ["fetch", "--quiet", "--no-tags", "--no-recurse-submodules", await hub(root), ref]);
+  return git(root, ["rev-parse", "FETCH_HEAD^{commit}"]);
+}
+
+// Saves the folder exactly as it is now, without touching the person's branch,
+// staged files or working files.
+export async function snapshot(root, { base, gitDir, extra = [], leaveOut = [], message }) {
+  const index = join(folder("tmp"), "index-" + newId());
+  const env = { GIT_INDEX_FILE: index, ...(gitDir ? { GIT_DIR: gitDir, GIT_WORK_TREE: root } : {}) };
+  try {
+    await git(root, ["read-tree", base], { env });
+    await git(root, ["add", "-A", "--", "."], { env });
+    const notes = [];
+    for (const item of extra) {
+      const size = await stat(item.path).catch(() => null);
+      need(size?.isFile(), "Can't find this file: " + item.path);
+      need(size.size <= maxFile, item.path + " is over 100 MB, which GitHub doesn't accept.");
+      const blob = await git(root, ["hash-object", "-w", "--no-filters", "--", item.path], { env });
+      await git(root, ["update-index", "--add", "--cacheinfo", "100644," + blob + "," + item.as], { env });
+      notes.push(item.as);
+    }
+    for (const path of leaveOut) await git(root, ["reset", "-q", base, "--", path], { env }).catch(() => {});
+    const tree = await git(root, ["write-tree"], { env });
+    const commit = await git(root, ["commit-tree", tree, "-p", base, "-m", message], { env });
+    return { commit, tree, extra: notes };
+  } finally {
+    rmSync(index, { force: true });
+    rmSync(index + ".lock", { force: true });
+  }
+}
+
+export const changed = async (root, from, to, env) =>
+  list(await git(root, ["diff", "--name-only", "--no-renames", "-z", from, to], { env }));
+
+// Files that differ from the team's version because of work on this computer.
+// Only reads. It never locks or changes anything the person's own tools are using.
+export async function unfinished(root, main) {
+  if (await git(root, ["cat-file", "-e", main + "^{commit}"]).then(() => false, () => true))
+    await git(root, ["fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", await hub(root), "refs/heads/" + (await mainBranch(root))]);
+  const now = await git(root, ["--no-optional-locks", "status", "--porcelain", "--no-renames", "-uall", "-z"], { raw: true });
+  const base = await git(root, ["merge-base", "HEAD", main], { ok: [0, 1] });
+  const saved = base ? await changed(root, base, "HEAD") : [];
+  const names = [...new Set([...list(now.text).map((x) => x.slice(3)), ...saved])].sort().slice(0, 200);
+  if (!names.length) return names;
+  // Something that is already the same in the project isn't unfinished any more.
+  const theirs = new Map(list(await git(root, ["ls-tree", "-r", "-z", main, "--", ...names.map((n) => ":(literal,top)" + n)])).map((x) => [x.slice(x.indexOf("\t") + 1), x.split(/[ \t]/)[2]]));
+  const here = names.filter((n) => !/\n/.test(n) && lstatSync(join(root, n), { throwIfNoEntry: false })?.isFile());
+  const hashes = here.length ? (await git(root, ["hash-object", "--stdin-paths"], { input: here.join("\n") + "\n" })).split("\n") : [];
+  const mine = new Map(here.map((n, i) => [n, hashes[i]]));
+  return names.filter((n) => mine.get(n) !== theirs.get(n));
+}
+
+// The team's version, except that some files are taken from the person's version.
+export async function keepMine(root, main, mine, names) {
+  const env = { GIT_INDEX_FILE: join(folder("tmp"), "index-" + newId()) };
+  try {
+    await git(root, ["read-tree", main], { env });
+    for (const name of names) {
+      const row = /^(\d+) \w+ ([0-9a-f]{40})/.exec(await git(root, ["ls-tree", "-z", mine, "--", ":(literal,top)" + name]));
+      if (row) await git(root, ["update-index", "--add", "--cacheinfo", row[1] + "," + row[2] + "," + name], { env });
+      else await git(root, ["update-index", "--force-remove", "--", name], { env });
+    }
+    return await git(root, ["commit-tree", await git(root, ["write-tree"], { env }), "-p", main, "-m", "Combined by hand"]);
+  } finally {
+    rmSync(env.GIT_INDEX_FILE, { force: true });
+  }
+}
+
+// Checks everything that would newly appear on GitHub.
+export async function checkOutgoing(root, from, to, env) {
+  const bad = [];
+  for (const row of list(await git(root, ["diff", "--raw", "--no-abbrev", "--no-renames", "--diff-filter=AM", "-z", from, to], { env })).reduce(
+    (rows, x, i, all) => (i % 2 ? [...rows, [all[i - 1], x]] : rows), [])) {
+    const [meta, path] = row;
+    const [, mode, , blob] = meta.split(" ");
+    if (mode === "160000") {
+      bad.push(path + " (a project inside the project, which can't be sent)");
+      continue;
+    }
+    if (secretName(path)) {
+      bad.push(path + " (looks like a file that holds passwords or keys)");
+      continue;
+    }
+    const size = Number(await git(root, ["cat-file", "-s", blob], { env }));
+    if (size > maxFile) bad.push(path + " (over 100 MB, which GitHub doesn't accept)");
+    else if (size < 5_000_000 && secretText((await git(root, ["cat-file", "blob", blob], { env, raw: true })).text))
+      bad.push(path + " (contains what looks like a real key or token)");
+  }
+  return bad;
+}
+
+// Only ever creates a new branch. It can't overwrite one that exists.
+export async function pushNew(root, commit, branch, env) {
+  const ref = "refs/heads/" + branch;
+  need(isSha(commit) && /^tel-aviv\/[\w./-]+$/.test(branch) && !branch.includes(".."), "Invalid branch.");
+  const lfs = await git(root, ["grep", "-l", "filter=lfs", commit, "--", ".gitattributes", "**/.gitattributes"], { env, ok: [0, 1] });
+  if (lfs) await git(root, ["lfs", "push", await hub(root), commit], { env });
+  await git(root, ["push", "--quiet", "--porcelain", "--no-follow-tags", "--force-with-lease=" + ref + ":", await hub(root), commit + ":" + ref], { env });
+}
+
+// Combines two versions without touching any files. Returns the clashing files if it can't.
+export async function combine(root, ours, theirs, base) {
+  const r = await git(root, ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", ...(base ? ["--merge-base=" + base] : []), ours, theirs], { ok: [0, 1], raw: true });
+  const [tree, ...files] = list(r.text);
+  return r.code === 0 ? { tree, clashes: [] } : { tree: null, clashes: [...new Set(files)] };
+}
+
+// Moves the working files from one saved version to another. Git refuses, and
+// nothing changes, if a file was edited after the save.
+export async function moveFiles(root, from, to, head) {
+  const before = await git(root, ["rev-parse", "HEAD"]);
+  await git(root, ["update-ref", "refs/tel-aviv/backup/" + Date.now(), from]);
+  try {
+    await git(root, ["read-tree", from]);
+    await git(root, ["update-index", "-q", "--refresh"], { ok: [0, 1] });
+    await git(root, ["read-tree", "-m", "-u", from, to]);
+  } catch (e) {
+    await git(root, ["read-tree", before]);
+    await git(root, ["update-index", "-q", "--refresh"], { ok: [0, 1] });
+    throw new Problem("A file changed while this was running, or is open in another program. Nothing was replaced. Close it and try again. " + e.message);
+  }
+  if (head) await git(root, ["update-ref", "HEAD", head, before]);
+  await git(root, ["read-tree", head || before]);
+  await git(root, ["update-index", "-q", "--refresh"], { ok: [0, 1] });
+}
+export const safeName = (path) => basename(path).replace(/[^\w. ()-]/g, "_").slice(0, 120) || "file";
