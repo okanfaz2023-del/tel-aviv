@@ -16,6 +16,7 @@ const ops = {
   put: (g, i) => ({ hash: hash((g[key(i.path)] = T.new[key(i.path)])) }),
   remove: (g, i) => { const b = g[key(i.path)]; if (b && hash(b) !== i.was) return {}; delete g[key(i.path)]; return { gone: true }; },
   take: (g, i) => { const b = g[key(i.path)]; if (!b) return { none: true }; T.out = b; T.text = ""; return { size: b.length, text: 0, hash: hash(b) }; },
+  count: (g) => ({ n: Object.keys(g).length }),
   part: (g, i) => T[i.name].slice(i.from - 1, i.to),
   left: (g, i) => ({ list: [...i.known.filter((k) => g[key(k.path)] && hash(g[key(k.path)]) !== k.was).map((k) => key(k.path)), ...Object.keys(g).filter((k) => !i.paths.some((p) => key(p) === k))] }),
 };

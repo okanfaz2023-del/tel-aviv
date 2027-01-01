@@ -11,8 +11,8 @@ import { ping, isOn } from "./agent.mjs";
 import * as jobs from "./jobs.mjs";
 import * as work from "./work.mjs";
 import { shareProject } from "./guard.mjs";
-import { appPath } from "./tools.mjs";
 import * as studio from "./studio.mjs";
+import { hasStudio } from "./studio.mjs";
 
 // Every word here and below is read by the AI in each chat, so it stays short.
 const instructions = `Tel Aviv lets a small team work on one project, each from their own Claude or Codex. Use it only in a project connected to it, or when the user asks. Don't check or report as you go: that wastes their usage.
@@ -30,8 +30,7 @@ Only people approve, by clicking: Run for a job, add it for a teammate's work. N
 // Only people who have Roblox Studio get this part, so nobody else's usage goes on it.
 const roblox = `
 
-Roblox: everyone builds in their own copy of the game. Call studio_open before using Studio and after get_latest, and work only in the Studio window it names. Never change, save or push to the real game, even if the project's notes say to. Scripts are edited in the project's files, then studio_open again to try them. Claim things built in Studio as studio/Workspace/Map/Tower.rbxm. Save them with studio_save before share_work, in small parts so others can build beside them. Two versions of one part can't be combined: ask whose to keep.`;
-export const hasStudio = () => !!(process.env.TEL_AVIV_TEST_API ? process.env.TEL_AVIV_TEST_STUDIO : appPath("Roblox Studio"));
+Roblox: call studio_open before using Studio and after get_latest, and work only in the game it names. If it says live, follow its rules instead of these. Otherwise everyone builds in their own copy. Never change, save or push to the real game, even if the project's notes say to. Scripts are edited in the project's files, then studio_open again to try them. Claim things built in Studio as studio/Workspace/Map/Tower.rbxm. Save them with studio_save before share_work, in small parts so others can build beside them. Two versions of one part can't be combined: ask whose to keep.`;
 
 const str = (description) => ({ type: "string", description });
 const strs = (description) => ({ type: "array", items: { type: "string" }, description });
@@ -48,7 +47,7 @@ export const tools = [
     const r = await work.start(a.folder, a);
     // The window is what notices clashes, so it's opened, visibly, when work starts.
     if (!process.env.TEL_AVIV_TEST_API && !(await isOn())) openTeam();
-    return r;
+    return hasStudio() ? { ...r, roblox: await studio.whereTo(a.folder) } : r;
   }),
   tool("release", "Finish a claim so others can work there.", { folder: dir, number: num("The claim's number.") }, ["folder", "number"], (a) => jobs.release(a.folder, a.number)),
   tool("send_job", "Send part of the work to a teammate's Claude or Codex. It runs on their computer and account after they click Run once. Includes the user's unfinished files. Checks first that their computer has the tools.", {
@@ -75,7 +74,7 @@ export const tools = [
   tool("undo_work", "Take one merged piece of work back out of the project and keep everything added since. Only when the user asks.", { folder: dir, title: str("Title of the work to take out.") }, ["folder", "title"], (a) => work.undoWork(a.folder, a), { destructiveHint: true }),
   tool("get_latest", "Bring the team's latest version into the user's folder, keeping their unfinished work. If they clash, nothing changes and it gives both versions to combine.", { folder: dir, combined: strs("After a clash: files that now hold both people's changes."), version: str("After a clash: the version it gave.") }, ["folder"], (a) => work.getLatest(a.folder, a)),
   ...(hasStudio() ? [
-    tool("studio_open", "Open the user's own copy of the Roblox game in Studio, or update it, with the project's latest scripts and parts.", { folder: dir }, ["folder"], (a) => studio.openFor(a.folder)),
+    tool("studio_open", "Open the user's own copy of the Roblox game in Studio, or update it, with the project's latest scripts and parts. Or says which live game to use.", { folder: dir }, ["folder"], (a) => studio.openFor(a.folder)),
     tool("studio_save", "Save things built in the user's Studio copy as project files.", { folder: dir, parts: strs("Where they are in the game, like Workspace/Map/Tower."), from_real_game: { type: "boolean", description: "True to read them from the owner's open real game instead, to get existing maps into the project. Doesn't change the game." } }, ["folder", "parts"], (a) => studio.saveFor(a.folder, a)),
     tool("studio_to_game", "Owner only, and only when asked: put the team's approved version into the real game open in Studio. The user confirms with a click. Doesn't publish.", { folder: dir }, ["folder"], (a) => studio.toGame(a.folder)),
   ] : []),

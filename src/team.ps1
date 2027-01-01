@@ -16,7 +16,7 @@ $brush = @{}; foreach ($k in $ink.Keys) { $b = $conv.ConvertFromString($ink[$k])
 $x = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
   xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
-  Title="Tel Aviv" Width="1000" Height="680" MinWidth="700" MinHeight="460" WindowStartupLocation="CenterScreen" WindowStyle="None"
+  Title="Tel Aviv" Width="1000" Height="680" MinWidth="860" MinHeight="460" WindowStartupLocation="CenterScreen" WindowStyle="None"
   Background="BG" FontFamily="Cascadia Mono, Consolas" FontSize="13" Foreground="TEXT" UseLayoutRounding="True">
   <shell:WindowChrome.WindowChrome><shell:WindowChrome CaptionHeight="58" ResizeBorderThickness="6" CornerRadius="0" GlassFrameThickness="0,0,0,1"/></shell:WindowChrome.WindowChrome>
   <Window.Resources>
@@ -49,6 +49,7 @@ $x = @'
         <Button Name="Mini" DockPanel.Dock="Right" Content="_" FontSize="15" Padding="12,8" shell:WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Minimize"/>
         <TextBlock Name="Live" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,16,0" Foreground="DIM"/>
         <Button Name="Rules" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,18,0" Padding="10,4" shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
+        <Button Name="Game" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,8,0" Padding="10,4" Visibility="Collapsed" shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
         <Button Name="Project" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,12,0" Foreground="TEXT" shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
       </DockPanel>
     </Border>
@@ -68,7 +69,7 @@ $x = @'
 '@
 foreach ($k in 'bg', 'panel', 'line', 'text', 'soft', 'dim', 'purple') { $x = $x -creplace ('"' + $k.ToUpper() + '"'), ('"' + $ink[$k] + '"') }
 $w = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader ([xml]$x)))
-$ui = @{}; foreach ($n in 'Word1', 'Word2', 'Cursor', 'Close', 'Mini', 'Live', 'Project', 'NeedBox', 'Needs', 'Left', 'Feed', 'Status', 'Rules', 'Update', 'TabBar', 'Tabs') { $ui[$n] = $w.FindName($n) }
+$ui = @{}; foreach ($n in 'Word1', 'Word2', 'Cursor', 'Close', 'Mini', 'Live', 'Project', 'NeedBox', 'Needs', 'Left', 'Feed', 'Status', 'Rules', 'Game', 'Update', 'TabBar', 'Tabs') { $ui[$n] = $w.FindName($n) }
 $word = 'M0 0H8V2H5V9H3V2H0ZM9 0H16V2H11V3.5H15V5.5H11V7H16V9H9ZM17.5 0H19.5V7H24V9H17.5ZM28 9V2H29V1H30V0H34V1H35V2H36V9H34V6H30V9ZM30 4H34V2H30ZM37 0H39V5H40V7H42V5H43V0H45V5H44V7H43V8H42V9H40V8H39V7H38V5H37ZM46 0H52V2H50V7H52V9H46V7H48V2H46ZM53 0H55V5H56V7H58V5H59V0H61V5H60V7H59V8H58V9H56V8H55V7H54V5H53Z'
 $ui.Word1.Data = [Windows.Media.Geometry]::Parse($word); $ui.Word2.Data = $ui.Word1.Data
 $ico = Join-Path $PSScriptRoot 'star.ico'; if (Test-Path $ico) { $w.Icon = [Windows.Media.Imaging.BitmapFrame]::Create([Uri]$ico, 'None', 'OnLoad') }
@@ -147,7 +148,15 @@ function Show-Rules {
     $b.Content = if ($r.automatic) { 'friends add freely' } else { 'friends ask me first' }
     $b.ToolTip = if ($r.automatic) { "Only for $($script:state.repo). Finished work goes in by itself. Click to have friends ask you first." } else { "Only for $($script:state.repo). Nothing friends make goes in until you click add it. Click to change." }
   } else { $b.Content = if ($r.automatic) { 'work goes in by itself' } else { "$($r.owners) OKs changes" }; $b.ToolTip = $null }
+  # Building live needs nobody's OK, so this switch is then only about files.
+  if ($r.live -and -not $script:asking) { $b.Content = if ($r.automatic) { 'files: add freely' } elseif ($r.mine) { 'files: ask me first' } else { "files: $($r.owners) OKs" } }
+  # Roblox only: own copies, or everyone live in one game. Only the owner can switch it.
+  $g = $ui.Game; $g.Visibility = if ($r.live -or ($r.mine -and $r.roblox)) { 'Visible' } else { 'Collapsed' }
+  $g.Cursor = if ($r.mine) { 'Hand' } else { 'Arrow' }; $g.BorderThickness = [int][bool]$r.mine
+  $g.Foreground = if ($r.live) { $brush.green } else { $brush.soft }; $g.Content = if ($r.live) { 'roblox: live' } else { 'roblox: own copies' }
+  $g.ToolTip = if ($r.live -and $r.mine) { "Everyone builds in $($r.live.name) at the same time. Click to go back to own copies." } elseif ($r.live) { "Everyone builds in $($r.live.name) at the same time. Open it in Roblox Studio." } else { 'Everyone builds in their own copy, and nobody touches your real game. To build live together instead, open a game made for that in Studio, then click.' }
 }
+$ui.Game.Add_Click({ if ($script:state -and $script:state.rules.mine) { Tell @{ type = 'live'; repo = $script:state.repo; live = -not $script:state.rules.live } } })
 $ui.Rules.Add_Click({
   if (-not $script:state) { return }
   $repo = $script:state.repo
@@ -158,7 +167,7 @@ $ui.Rules.Add_Click({
 function Draw {
   $s = $script:state
   $ui.Left.Children.Clear(); $ui.Feed.Children.Clear()
-  $ui.Project.Content = $s.repo; $ui.Project.IsEnabled = $false; $ui.Project.Opacity = 1
+  $ui.Project.Content = ($s.repo -split '/')[-1]; $ui.Project.IsEnabled = $false; $ui.Project.Opacity = 1
   Show-Needs
   $ui.Left.Children.Add((Head 'team')) | Out-Null
   foreach ($p in @($s.people)) {
@@ -210,7 +219,7 @@ $ui.Update.Add_Click({ Tell @{ type = 'update'; commit = [string]$ui.Update.Tag 
 # Before there's a project, the window says how to get one.
 function Show-Start {
   $script:state = $null; $ui.Needs.Children.Clear(); $ui.Left.Children.Clear(); $ui.Feed.Children.Clear()
-  $ui.Project.Content = ''; $ui.Rules.Content = ''; $ui.Rules.BorderThickness = 0; $ui.Rules.IsEnabled = $false
+  $ui.Project.Content = ''; $ui.Rules.Content = ''; $ui.Rules.BorderThickness = 0; $ui.Rules.IsEnabled = $false; $ui.Game.Visibility = 'Collapsed'
   $ui.Needs.Children.Add((Head 'start here' '0,0,0,2')) | Out-Null
   $ui.Needs.Children.Add((Line @(, @("Tel Aviv is on. there's no project in it yet, so pick one of these.", 'soft')) '0,4,0,0')) | Out-Null
   foreach ($x in @(@("It's your project", "Open your Claude or Codex in the project's folder and say this, with your friend's GitHub name:", 'Share this project with GITHUB_NAME on Tel Aviv'), @('A friend invited you', 'Say this to your Claude or Codex:', 'Connect me to Tel Aviv'))) {

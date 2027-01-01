@@ -14,14 +14,14 @@ if (mode === "steady") await new Promise((r) => setTimeout(r, 12000));
 if (mode === "slow") await new Promise((r) => setTimeout(r, 60000));
 if (mode === "toolfail") say({ type: "item.completed", item: { type: "mcp_tool_call", server: "blender", tool: "make", status: "failed", error: { message: "Blender isn't answering" } } });
 mkdirSync(join(dir, "sounds"), { recursive: true });
-if (mode !== "blocked") writeFileSync(join(dir, "sounds/door.wav"), Buffer.from([82, 73, 70, 70, 0, 255, 13, 10, 0, 1, 2, 3]));
+if (!["blocked", "live"].includes(mode)) writeFileSync(join(dir, "sounds/door.wav"), Buffer.from([82, 73, 70, 70, 0, 255, 13, 10, 0, 1, 2, 3]));
 if (mode === "picture") writeFileSync(join(dir, "sounds/icon.png"), Buffer.from([137, 80, 78, 71]));
 if (mode === "clash") writeFileSync(join(dir, "src/door.lua"), "theirs\n");
 if (mode === "leak") writeFileSync(join(dir, "sounds/key.txt"), "ghp_" + "a1B2".repeat(9));
 // Builds a tower in the Studio copy Tel Aviv opened for the job, and something it forgets to mention.
-const studio = ["build", "forget", "badname"].includes(mode);
+const studio = ["build", "forget", "badname", "live"].includes(mode);
 if (studio) {
-  const all = JSON.parse(readFileSync(process.env.FAKE_STUDIO, "utf8")), win = /called "([^"]+)"/.exec(prompt)[1];
+  const all = JSON.parse(readFileSync(process.env.FAKE_STUDIO, "utf8")), live = /open with "[^"]+", place (\d+)/.exec(prompt)?.[1], win = live ? all.windows.find((w) => String(w.placeId) === live).id : /called "([^"]+)"/.exec(prompt)[1];
   Object.assign((all.games[win] ||= {}), { "Workspace/Map/Tower": Buffer.from("tower\0").toString("base64"), ...(mode === "forget" ? { "Workspace/Lamp": "AAAA" } : {}) });
   writeFileSync(process.env.FAKE_STUDIO, JSON.stringify(all));
 }

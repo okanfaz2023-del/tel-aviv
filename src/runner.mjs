@@ -7,7 +7,7 @@ import { folder, place, need, Problem, log, config, wait } from "./util.mjs";
 import { git, repoUrl, snapshot, checkOutgoing, pushNew, changed } from "./git.mjs";
 import { program, openApps, run as runProgram, title } from "./tools.mjs";
 import { describe, fingerprint } from "./jobs.mjs";
-import { usesStudio, openCopy, saveParts, leftBehind, closeCopy, copyFile } from "./studio.mjs";
+import { usesStudio, openCopy, saveParts, leftBehind, closeCopy, copyFile, waitForLive } from "./studio.mjs";
 
 const gap = { type: "object", additionalProperties: false, required: ["what", "fix"], properties: { what: { type: "string" }, fix: { type: "string" } } };
 const schema = {
@@ -35,7 +35,11 @@ Rules:
 - Under "differences", list anything that is not exactly what was asked, however small. Leave it empty only if there is nothing.
 - Don't commit, push, or change files in the "Don't touch" list.
 - Only change or delete files inside this folder, except what a connected program such as Blender needs for this job. Never touch the computer owner's own projects, backups, settings, accounts or sign-ins. If the job asks for that, stop and answer "blocked".
-${opened.length ? "- Tel Aviv just opened " + opened.join(" and ") + ". Give it a moment to load before using it.\n" : ""}${studio ? `- Roblox Studio is open with a copy of the game made for this job, called "${studio.name}". Use only that one. Never touch any other game or Studio window, and never publish, even if the project's notes say to push or save to the real game.
+${opened.length ? "- Tel Aviv just opened " + opened.join(" and ") + ". Give it a moment to load before using it.\n" : ""}${studio?.live ? `- Roblox Studio is open with "${studio.name}", place ${studio.place}. The whole team is building in that one game right now. Work straight in it, and in no other game or window.
+- Change only what this job is about. Never delete, move, rename or replace anything else, never clear a whole folder, and never publish or go back to an older version.
+- Keep scripts in the game, not in project files. Read a script again right before you change it, and change only the lines you need.
+- In the summary, name everything you built or changed there.
+` : studio ? `- Roblox Studio is open with a copy of the game made for this job, called "${studio.name}". Use only that one. Never touch any other game or Studio window, and never publish, even if the project's notes say to push or save to the real game.
 - Edit scripts in the project's files, not in Studio. To try them, put the same change in that copy.
 - Under "studio_parts", list everything you built or changed in Studio that isn't a script file, like Workspace/Map/Tower. Tel Aviv saves those and sends them back. Anything you don't list is lost.
 ` : ""}
@@ -100,7 +104,7 @@ async function start(ai, job, work, opened, studio, { progress, stopped }) {
   const bin = await program(ai);
   const dir = place("jobs", job.id);
   const schemaFile = join(dir, "schema.json"), last = join(dir, "answer.json");
-  const wanted = studio ? withStudio : schema;
+  const wanted = studio && !studio.live ? withStudio : schema;
   writeFileSync(schemaFile, JSON.stringify(wanted));
   let args;
   if (ai === "codex") {
@@ -153,8 +157,8 @@ export async function runJob(repo, job, ai, { progress, stopped }) {
       await wait(process.env.TEL_AVIV_TEST_API ? 0 : 15000);
     }
     if (usesStudio(job) && !(process.env.TEL_AVIV_TEST_API && !process.env.TEL_AVIV_TEST_STUDIO)) {
-      progress("Opening a copy of the game in Roblox Studio");
-      studio = await openCopy(spot.work, repo, { job: job.id, started: (p) => (pid = p) });
+      progress("Getting the game ready in Roblox Studio. If this project builds live, open the shared game");
+      studio = (await waitForLive(repo, { stopped: () => stop })) || (await openCopy(spot.work, repo, { job: job.id, started: (p) => (pid = p) }));
     }
     if (stop) return report("failed", "Stopped by " + job.to + " before it started.");
     progress("Starting " + title[ai]);
@@ -165,7 +169,8 @@ export async function runJob(repo, job, ai, { progress, stopped }) {
       log("job", job.id, "exit", r.code, r.errors);
       return report("failed", title[ai] + " didn't finish the job. " + (/usage limit|rate limit/i.test(r.errors + r.problems) ? "Its usage limit was reached." : "It may be out of usage, or need an update."), { problems: r.problems });
     }
-    if (studio) {
+    if (studio?.live) f.summary += " It was built straight in " + studio.name + ", the game everyone shares.";
+    else if (studio) {
       progress("Saving what was built in Studio");
       try {
         if (f.studio_parts?.length) await saveParts(spot.work, repo, f.studio_parts, { job: job.id });
@@ -196,7 +201,7 @@ export async function runJob(repo, job, ai, { progress, stopped }) {
     log("job", job.id, e.stack);
     return report("failed", e instanceof Problem ? e.message : "Tel Aviv hit a problem: " + e.message);
   } finally {
-    if (studio || pid) await closeCopy(repo, job.id, pid, keep).catch((e) => log("studio", e.message));
+    if ((studio && !studio.live) || pid) await closeCopy(repo, job.id, pid, keep).catch((e) => log("studio", e.message));
   }
 }
 export async function tidy(repo, job) {

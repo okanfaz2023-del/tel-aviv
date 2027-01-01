@@ -139,7 +139,9 @@ function meet(x, y, real) {
   return fits(p, q, "**", sameName, (a, b) => (b.length ? inside(b) : !a.length || real || inside(a)));
 }
 // Which of these are also covered by the others. "real" means the first ones are files that exist.
-export const overlap = (a, b, real) => a.filter((x) => b.some((y) => meet(x, y, real)));
+// Something built in Studio is the same thing with or without the ending its file gets.
+const built = (x) => slash(String(x)).replace(/^((?:\.\/)*studio\/.*)\.rbxm$/i, "$1");
+export const overlap = (a, b, real) => a.filter((x) => b.some((y) => meet(x, y, real) || meet(built(x), built(y), real)));
 export const called = (x) => (parts(x).every((s) => /^\*+$/.test(s)) ? "the whole project" : x);
 // A full path only makes sense on this computer, so the rest of the team gets it from the project folder.
 const within = (root, areas) => areas.map((x) => {

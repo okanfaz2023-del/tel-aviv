@@ -10,7 +10,8 @@ import { config, home, folder, place, newId, readJson, writeJson, hide, log, nee
 import { git, hub, isSha } from "./git.mjs";
 import { preview } from "./work.mjs";
 import { teamData } from "./team-data.mjs";
-import { decide, putBack, setRules, settle } from "./guard.mjs";
+import { decide, putBack, setRules, setLive, settle } from "./guard.mjs";
+import { goLive } from "./studio.mjs";
 import { Agent, listen } from "./agent.mjs";
 import { closePopups } from "./popup.mjs";
 import { newer, update } from "./update.mjs";
@@ -70,6 +71,7 @@ async function main() {
     }
     draw();
   };
+  let picking = false;
   const told = new Set();
   const announce = (repo, needs) => {
     for (const n of needs) {
@@ -178,6 +180,22 @@ async function main() {
       } else if (m.type === "rules" && m.repo === repo) {
         await setRules(repo, m.automatic === true);
         status = m.automatic ? "friends' finished work now goes into " + repo + " by itself" : "friends now ask you before anything goes into " + repo;
+        await reading;
+        await read();
+      } else if (m.type === "live" && m.repo === repo) {
+        need(!picking, "Answer the question that's already open first.");
+        picking = true;
+        status = m.live === true ? "looking at the game open in Studio..." : "switching...";
+        draw();
+        try {
+          if (m.live === true) {
+            const r = await goLive(root, repo, (d) => agent.popup(d));
+            status = r.live ? "everyone now builds live in " + r.name : "nothing changed. everyone keeps their own copy";
+          } else {
+            await setLive(repo, null);
+            status = "back to own copies. what was built live is still in that game";
+          }
+        } finally { picking = false; }
         await reading;
         await read();
       } else if (m.type === "open") {

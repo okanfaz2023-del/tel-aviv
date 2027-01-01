@@ -101,7 +101,11 @@ export async function getResult(path, number) {
 export async function useResult(path, number) {
   const x = await look(path, number);
   need(x.job.from === (await gh.me()), "Only " + x.job.from + ", who sent this job, can bring it in.");
-  need(x.result?.commit, x.state === "ready" ? "This job finished without changing any files." : "There's nothing to bring in. This job is " + (states[x.state] || x.state) + ".");
+  if (x.state === "ready" && !x.result?.commit) {
+    await setState(x.repo, number, "ready", true);
+    return { brought_in: [], note: "This job finished without changing any files, so there was nothing to bring in." };
+  }
+  need(x.result?.commit, "There's nothing to bring in. This job is " + (states[x.state] || x.state) + ".");
   need(x.state === "ready", "This job didn't finish properly, so its files weren't brought in. Look at get_result first.");
   need((await fetchRef(x.root, "refs/heads/tel-aviv/job-" + x.job.id + "/result")) === x.result.commit, "The result on GitHub changed after the job finished, so it wasn't used.");
   const base = await git(x.root, ["rev-parse", "HEAD"]);

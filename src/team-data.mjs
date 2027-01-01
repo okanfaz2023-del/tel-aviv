@@ -4,6 +4,7 @@ import { config, place, readJson } from "./util.mjs";
 import * as gh from "./github.mjs";
 import { label, unpack, stateOf, states, readComputers, overlap } from "./jobs.mjs";
 import { rules, outside } from "./guard.mjs";
+import { hasStudio } from "./studio.mjs";
 
 const cache = new Map();
 async function once(key, get) {
@@ -111,5 +112,5 @@ export async function teamData(repo) {
   const safe = readJson(place("safe.json"), {})[repo] || null;
   if (rule.mine && safe?.state === "held" && safe.why && !/^waiting/.test(safe.why)) needs.push({ key: repo + "*", kind: "problem", state: "held", at: safe.at, text: "Your real project isn't getting new work", detail: "It's safe, but " + safe.why + ".", say: "My real project isn't getting new work from the Tel Aviv team copy because " + safe.why + ". Help me fix it." });
   if (rule.mine && safe?.state === "open") needs.push({ key: repo + "*", kind: "problem", state: "open", at: safe.at, text: safe.why + " can change your real project directly", detail: "So it isn't protected right now. Remove them from the real project on GitHub. They keep the team copy.", say: "Show me how to remove " + safe.why + " from my real project on GitHub. They should only have the team copy." });
-  return { repo, me, safe, rules: { ...rule, owners }, people, needs, jobs: active, feed: feed.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 80), projects: Object.keys(config().projects || {}) };
+  return { repo, me, safe, rules: { ...rule, owners, roblox: hasStudio() }, people, needs, jobs: active, feed: feed.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 80), projects: Object.keys(config().projects || {}) };
 }

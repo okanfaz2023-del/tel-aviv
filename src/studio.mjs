@@ -8,11 +8,12 @@ import { need, place, folder, readJson, writeJson, wait, log, Problem } from "./
 import { project, mainBranch, fetchRef, unfinished, git } from "./git.mjs";
 import { secretText } from "./safety.mjs";
 import { appPath, same } from "./tools.mjs";
-import { rules } from "./guard.mjs";
+import { rules, setLive } from "./guard.mjs";
 import { popup } from "./popup.mjs";
 
 const studioName = "Roblox Studio", dir = "studio";
 export const usesStudio = (job) => [...(job.tools || []), ...(job.apps || [])].some((n) => same(n, studioName));
+export const hasStudio = () => !!(process.env.TEL_AVIV_TEST_API ? process.env.TEL_AVIV_TEST_STUDIO : appPath(studioName));
 const setup = "In Roblox Studio open Assistant, then the ... menu, Manage MCP Servers, and turn on Enable Studio as MCP server.";
 
 // Tests use a pretend Studio, or "real" for the real one.
@@ -297,7 +298,9 @@ export async function saveParts(root, repo, parts, { job, game = false } = {}) {
   const s = await connect();
   try {
     let id = await ours(s, file), from = basename(file), list = notes;
-    if (game) {
+    const live = job ? null : (await rules(repo)).live;
+    if (live) [id, from, list] = [(await liveWindow(s, live)).id, live.name, join(dirname(notes), "live-" + live.id + ".json")];
+    else if (game) {
       const real = await realGame(s, repo);
       [id, from, list] = [real.id, real.name, real.notes];
     }
@@ -359,10 +362,58 @@ async function realGame(s, repo) {
   return { id: all[0].id, name: all[0].name || "game " + all[0].placeId, notes: join(folder("studio", repo.replace("/", "__")), "game-" + String(all[0].placeId).replace(/\W/g, "") + ".json") };
 }
 
+// ---- Everyone in one shared game, live. Only for a project whose owner picked that.
+async function liveWindow(s, live) {
+  const all = (await s.studios()).filter((x) => String(x.placeId) === live.id);
+  need(all.length, 'This project builds live in "' + live.name + '" (place ' + live.id + "). Open that game in Roblox Studio first. If it isn't in the list there, its owner has to give this person edit access on Roblox.");
+  need(all.length === 1, '"' + live.name + '" is open in two Studio windows. Close one, then try again.');
+  need(!/play/i.test(all[0].mode || ""), "Stop the playtest in Studio first.");
+  return all[0];
+}
+const openLive = async (live) => { const s = await connect(); try { return { id: (await liveWindow(s, live)).id, name: live.name, place: live.id, live: true, skipped: [] }; } finally { s.close(); } };
+// A job waits here until the person has the game open. Nothing is running yet, so waiting costs nothing.
+export async function waitForLive(repo, { stopped = () => false, tries = 200 } = {}) {
+  const { live } = await rules(repo);
+  for (let i = 0; live; i++) {
+    try { return await openLive(live); } catch (e) { if (!(e instanceof Problem) || i >= tries || stopped()) throw e; }
+    await wait(practice() ? 50 : 3000);
+  }
+  return null;
+}
+export const whereTo = async (path) => { const { live } = await rules((await project(path)).repo); return live ? 'live in "' + live.name + '". Call studio_open if you haven\'t' : "own copy, never the real game"; };
+
+// The owner picks the game by having it open. A game they protect with own copies can never be picked.
+export async function goLive(root, repo, click = popup) {
+  need((await rules(repo)).mine, "Only the project's owner can change this.");
+  need(!readCode(root).pieces.length, "This project keeps its scripts as files, so it stays on own copies. Live is for a game that's built entirely in Studio. Start a new project for that.");
+  const s = await connect();
+  try {
+    const game = await realGame(s, repo), all = (await s.studios()).find((x) => x.id === game.id), id = String(all.placeId || "");
+    need(/^[1-9]\d*$/.test(id), "Publish the game to Roblox first, then turn on Team Create, so your friends can open it too.");
+    const held = folder("studio");
+    need(!readdirSync(held).some((d) => existsSync(join(held, d, basename(game.notes)))), game.name + " is a game you've kept safe with own copies, so it can't be opened up like this. Make a new game for building live.");
+    const { n } = await ask(s, game.id, "count", { services }, `local n = 0 for _, x in I.services do local ok, at = pcall(game.GetService, game, x) if ok and at then n += #at:GetDescendants() end end return answer({ n = n })`);
+    const big = n > 500;
+    const r = await click({
+      from: "build live together", title: "Everyone builds live in " + game.name + "?",
+      body: "It has " + n.toLocaleString("en-US") + " things in it. Friends and their AIs change this game directly, and you don't OK anything first.",
+      uses: "You still choose who can open it, on Roblox.",
+      warn: (big ? "This looks like a game someone has put work into. " : "") + "Anyone you give edit access can change or delete all of it. Don't pick a game you'd hate to lose.",
+      buttons: [{ text: "Build live here", value: "yes", main: !big }, { text: "Not this game", value: "no", main: big }],
+    });
+    if (r !== "yes") return { live: false };
+    need((await s.studios()).some((x) => x.id === game.id && String(x.placeId) === id), "A different game is open now, so nothing was changed. Try again.");
+    await setLive(repo, { id, name: game.name });
+    return { live: true, name: game.name };
+  } finally { s.close(); }
+}
+
 // Puts the team's approved version into the real game: only for the owner, only after a real click
 // that shows what changes, and with a copy of everything it replaces.
 export async function toGame(path, click = popup) {
-  const { root, repo } = await project(path), main = await fetchRef(root, "refs/heads/" + (await mainBranch(root)));
+  const { root, repo } = await project(path);
+  need(!(await rules(repo)).live, "Everyone builds live in one game on this project, so it's already there.");
+  const main = await fetchRef(root, "refs/heads/" + (await mainBranch(root)));
   need((await git(root, ["rev-parse", "HEAD"])) === main && !(await unfinished(root, main)).length, "Only work that's in the project can go into the real game. Share this folder's work and call get_latest first.");
   const s = await connect();
   try {
@@ -405,7 +456,16 @@ export async function toGame(path, click = popup) {
 }
 
 export const openFor = async (path) => {
-  const { root, repo } = await project(path), r = await openCopy(root, repo, { patience: 20 });
+  const { root, repo } = await project(path), { live } = await rules(repo);
+  if (live) {
+    const g = await openLive(live), left = await leftBehind(root, repo);
+    return {
+      studio: g.name, place: g.place, live: true,
+      how: "Everyone is building in this one game right now, so what you change, they see straight away. Work only in this game, and only on what you claimed: scripts and parts alike, as studio/Workspace/Map/Tower or studio/ServerScriptService/Shop. Claim small. Keep scripts in the game, not in project files. Read a script again right before you change it, and change only the lines you need. Never delete, move, rename or replace anything else, never clear a whole folder, and never publish or go back to an older version. Call release as soon as the piece is done, so others can build on it. Before redoing something that already exists, studio_save keeps a copy of it in the project.",
+      still_in_your_own_copy: left.length ? { parts: left, why: "Built earlier in this person's own copy and never saved. Tell them." } : undefined,
+    };
+  }
+  const r = await openCopy(root, repo, { patience: 20 });
   return {
     studio: r.name, put_in: r.put_in, taken_out: r.taken_out,
     not_replaced: r.kept.length ? { parts: r.kept, why: "Changed in this copy and not saved, while the project's version changed too. Tell the user. Save theirs under another name, or ask whose to keep." } : undefined,

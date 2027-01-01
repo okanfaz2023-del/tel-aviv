@@ -81,11 +81,19 @@ Everyone gets **their own copy of the game** in Roblox Studio, so nobody steps o
 3. When it's done it's saved and shared. Others get it with *"get the latest in Studio"*.
 4. **Owner only:** open the real game in Studio and say *"put it in the real game"*. You see what will change and click **put it in**. It's never published for you, and a copy of whatever it replaces is kept on your computer.
 
+**Want to build live in one game instead?** For a game you're making together just for fun, everyone can build in the same Roblox game at once and see each other's work straight away.
+
+1. Make a new game in Studio, publish it, turn on Team Create and give your friends edit access on Roblox.
+2. With that game open, click **roblox: own copies** in the Tel Aviv window, read the question and click **build live here**.
+3. Everyone opens that game in Studio and builds. Each Claude and Codex still claims its part first, so they stay off each other's.
+
+Only the owner can switch it, one project at a time, and one click goes back to own copies. Live means no OK from you first, and friends can change or delete anything in that game, so never use it for a game you'd hate to lose. Tel Aviv refuses a game you've already used as the real one behind own copies, and a project that keeps its scripts as files. To keep a copy of something built live, say *"save the tower into the project"*.
+
 **Already have a game?** Scripts need to be files in the project, with a `default.project.json` that says where each folder goes. For maps that only exist in Studio, the owner opens the real game and says *"save Workspace/Map/Town from the real game into the project"*. This only reads the game.
 
 **Good to know**
 
-- Don't give friends edit access to the real game on Roblox. That would let them go around Tel Aviv.
+- With own copies, don't give friends edit access to the real game on Roblox. That would let them go around Tel Aviv.
 - Two people's versions of the same built part can't be mixed. You're asked whose to keep.
 - Terrain, and settings such as lighting, aren't carried over. Neither are links from one saved part to something outside it.
 - Studio uses a lot of memory, and a job opens its own Studio window while it runs.

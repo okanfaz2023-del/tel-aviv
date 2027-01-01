@@ -110,7 +110,15 @@ export async function rules(repo) {
     const i = await gh.issue(repo, own[0].number);
     if (!i.edited && admins.includes(i.author)) note = unpack("settings", i.body);
   }
-  return { owners: admins, mine: admins.includes(me), automatic: note?.automatic === true, note };
+  return { owners: admins, mine: admins.includes(me), automatic: note?.automatic === true, live: liveGame(note?.live), note };
+}
+const liveGame = (x) => (/^[1-9]\d{0,19}$/.test(x?.id) ? { id: String(x.id), name: String(x.name || "the shared game").replace(/[\u0000-\u001f"]/g, " ").slice(0, 80) } : null);
+// Everyone building in one Roblox game at once, instead of in their own copies. Off unless the owner picks a game.
+export async function setLive(repo, live) {
+  const now = await rules(repo);
+  need(now.mine, "Only the project's owner can change this.");
+  need(!live || !(await outside(repo, now)).length, "Someone changed the team copy without your OK. Deal with that first.");
+  await publish(repo, now.automatic, liveGame(live));
 }
 export async function setRules(repo, automatic) {
   const now = await rules(repo);
@@ -119,13 +127,13 @@ export async function setRules(repo, automatic) {
   need(!automatic || !bad.length, "Someone changed the team copy without your OK. Deal with that first.");
   // What went in by itself until now was allowed, even if something else is still waiting.
   if (bad.length) for (const x of await gh.activity(repo, (await gh.repoInfo(repo)).default_branch)) if (now.automatic && !bad.some((b) => b.id === String(x.id))) hide(repo + "@" + x.id, "outside");
-  await publish(repo, automatic);
+  await publish(repo, automatic, now.live);
 }
 
 // The owner's note to everyone's Tel Aviv: the rule, and which changes the owner already knows about.
 // A friend can close or edit it, but then it doesn't count and everything needs the owner again.
-async function publish(repo, automatic) {
-  const data = { automatic, ...mine(repo) };
+async function publish(repo, automatic, live) {
+  const data = { automatic, live: live || undefined, ...mine(repo) };
   for (const i of await gh.issues(repo, label.settings)) await gh.editIssue(repo, i.number, { state: "closed" });
   await gh.addIssue(repo, { title: "Tel Aviv: " + (automatic ? "finished work goes in by itself" : "work needs the owner's OK"), body: "Written by the project's owner. Changing or closing this goes back to needing the owner's OK." + pack("settings", data), labels: [label.settings] });
 }
@@ -141,7 +149,7 @@ export async function settle(repo) {
   const ids = (list) => list.map((x) => x.id).join(), here = ids(await outside(repo, r));
   const rows = await gh.activity(repo, (await gh.repoInfo(repo)).default_branch);
   const old = r.note && rows.findIndex((x) => String(x.id) === r.note.since);
-  if (ids(await judge(repo, r, rows, r.note)) !== here || (r.automatic && (old < 0 || old > 40))) await publish(repo, r.automatic);
+  if (ids(await judge(repo, r, rows, r.note)) !== here || (r.automatic && (old < 0 || old > 40))) await publish(repo, r.automatic, r.live);
 }
 
 // Puts a branch into the project. If others get in first it tries again, and only a real clash stops it.
