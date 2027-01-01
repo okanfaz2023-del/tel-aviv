@@ -1,63 +1,97 @@
 # Tel Aviv
 
-Work on one project together, each from your own Claude or Codex. Say "send the shop menu to Jake's Codex", Jake clicks **Run** once, and the result comes back to you.
+Work on one project together, each from your own Claude or Codex. Everyone builds at the same time, finished work comes together by itself, and nobody can wreck the real project.
 
-## Install
+**You need:** Windows, a free GitHub account, and Claude Code or Codex.
 
-Paste this into your Claude or Codex:
+## 1. Install it
 
-> Install Tel Aviv: clone https://github.com/okanfaz2023-del/tel-aviv into a temporary folder and run its install.ps1. If Git or Node is missing, ask me before installing it. Then tell me to restart you.
+Everyone does this once. Copy this, paste it into your Claude or Codex, and send it:
 
-Or open PowerShell and paste this line. It needs [Git](https://git-scm.com/download/win), and installs Node if that's missing:
+```text
+Install Tel Aviv: clone https://github.com/okanfaz2023-del/tel-aviv into a temporary folder and run its install.ps1. If Git or Node is missing, ask me before installing it. Then tell me to restart you.
+```
+
+Then **restart Claude and Codex**. To check it worked, ask: *can you see the Tel Aviv tools?*
+
+It connects both apps by itself and puts a Tel Aviv icon on your desktop.
+
+<details>
+<summary>Or install it from the command line</summary>
+
+Install [Git](https://git-scm.com/download/win) if you don't have it. Then open PowerShell, paste this line and press Enter. It installs Node too if that's missing.
 
 ```powershell
 git clone https://github.com/okanfaz2023-del/tel-aviv "$env:TEMP\tel-aviv"; powershell -ExecutionPolicy Bypass -File "$env:TEMP\tel-aviv\install.ps1" -InstallMissing
 ```
 
-Restart Claude and Codex, then tell either one: *connect me to Tel Aviv*. It finds your invitation by itself.
+</details>
 
-## Remove
+<details>
+<summary>Use it from another app</summary>
 
-Tell your Claude or Codex *remove Tel Aviv from this computer*, or open PowerShell and paste:
+Any app that supports MCP can connect. Add a local (stdio) server with the command `node` and the argument `C:\Users\YOU\.tel-aviv\app\src\mcp.mjs`. It can send jobs, but jobs only run on Claude or Codex.
+
+</details>
+
+## 2. Start or join a project
+
+**It's your project.** It has to be a private project on GitHub that only you have access to. Open your Claude or Codex in the project's folder and say:
+
+```text
+Share this project with GITHUB_NAME on Tel Aviv
+```
+
+It makes a separate team copy, invites your friend to that, and writes a message for you to send them. Your real project stays yours alone.
+
+**You were invited.** After installing, say:
+
+```text
+Connect me to Tel Aviv
+```
+
+It finds your invitation, asks if you want to join, and downloads the team copy.
+
+## 3. Work together
+
+Open Tel Aviv from the desktop icon and keep it open while you work. It's only on while that window is open. Then just talk to your Claude or Codex like normal.
+
+When it starts something, it takes that part so nobody else works on it, and gets the latest version. When it's finished, the work goes to the team by itself. You can also say:
+
+- "Who's working on what?"
+- "Send this part to Jake's Codex." Jake clicks **Run** once, and the result comes back to you.
+- "How's the job going?"
+- "Undo Sam's shop change."
+
+**The owner picks how it flows**, with the switch beside the project's name:
+
+- **friends ask me first:** nothing goes in until the owner clicks **add it**. This is how every project starts.
+- **friends add freely:** finished work goes straight in, for when everyone is building at once. Big deletes and rewrites still wait for the owner.
+
+## Update it
+
+When there's a new version, the window shows **new version ready. update**. Click it once. The window closes and comes back on the new version. Then restart Claude and Codex.
+
+## Remove it
+
+Open PowerShell, paste this line and press Enter, or give it to your Claude or Codex to run:
 
 ```powershell
 node "$HOME\.tel-aviv\app\src\setup.mjs" --remove
 ```
 
-It disconnects Claude and Codex and takes off the icon and the program. Your projects, backups and job results stay.
-
-## Updates
-
-When there's a new version, the Tel Aviv window shows **new version ready. update**. Click it once. The window closes and comes back on the new version. If a new version doesn't start, you keep the one you had.
-
-Needs Windows, and a GitHub account with access to the private project.
-
-The installer connects both Claude Code and Codex by itself, for every project. To check, ask "can you see the Tel Aviv tools?" after restarting.
-
-Other apps that support MCP can use it too: add a local (stdio) server with the command `node` and the argument `C:\Users\YOU\.tel-aviv\app\src\mcp.mjs`. They can send jobs, but jobs only run on Codex or Claude.
-
-## Use
-
-Just talk to your Claude or Codex:
-
-- "Who's working on what?"
-- "I'm doing the town map, claim it."
-- "Send this part to Jake's Claude."
-- "How's the job going?" and "Bring it in."
-- "Undo Sam's shop change."
-
-You don't have to ask for the rest. When your AI starts something it takes that part and gets the latest version. When it's finished, the work goes on its own branch and into the project, or to the owner for an OK.
+It disconnects Claude and Codex and takes off the program and the icon. Your projects, backups and job results stay.
 
 ## Keeping the project safe
 
-- **Friends never touch the real project.** Say "share this project with jake". Tel Aviv makes a separate private team copy and invites them to that. The real project stays with its owner alone.
+- **Friends never touch the real project.** They're invited to a separate private team copy. The real project stays with its owner alone.
 - **Only approved work reaches it.** The owner's Tel Aviv copies approved work from the team copy into the real project, and keeps another copy of every approved version on the owner's computer. It only adds. It never deletes or rewrites what's there.
 - **The owner decides.** By default, nobody else's work goes in until the owner clicks **add it**. The window says how many files it adds, changes and deletes.
-- **Automatic is a choice.** The owner can let finished work in by itself, for each project separately, with the switch beside the project's name.
+- **Letting work in freely is a choice.** Only the owner can switch it on, for each project separately.
 - **Two people, one file.** Both are warned. If the same lines changed, nothing is replaced until both versions are combined.
 - **Undo.** Any merged piece can be taken out again without losing later work.
 - **If someone wrecks the team copy,** everything pauses, nothing spreads to anyone's folder, and the owner can put it back with one click. The real project isn't affected.
-- **Big deletes and rewrites** always need the owner, even on automatic.
+- **Big deletes and rewrites** always need the owner, even when friends add freely.
 - **Jobs are the one thing to be careful with.** A job runs on your computer with your normal tools. It isn't given your GitHub sign-in and is told to stay in its own folder, but that isn't a lock. Only click Run for people you trust.
 
 ## Good to know
@@ -65,7 +99,9 @@ You don't have to ask for the rest. When your AI starts something it takes that 
 - A job runs on the other person's computer and account, with their normal tools. Nothing runs until they click Run.
 - If their computer is missing a tool, the job isn't sent, and you're told what to fix.
 - Jobs, claims and results live in the private GitHub project. Anyone with access to it can read them.
-- Each computer shares the names of its connected tools and a few known programs with the team. Your team also sees the name of what you're working on. Nothing else about your computer or chat is shared unless you send it in a job.
+- Each computer shares the names of its connected tools and a few known programs with the team. Your team also sees what you're working on and the names of the project files you're changing. Nothing else about your computer or chat is shared unless you send it in a job.
 - Tel Aviv never sees or saves a Claude or Codex login. GitHub's sign-in stays in Git's own storage.
 
-Test it with `npm test`.
+- Anyone you invite can read everything in the team copy, including its older versions, and could keep it. Only invite people you trust with the project.
+
+Working on Tel Aviv itself? Test it with `npm test`.
