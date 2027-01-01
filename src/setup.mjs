@@ -1,11 +1,12 @@
 // Puts Tel Aviv on this computer and connects it to Claude and Codex.
-import { cpSync, rmSync, existsSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { cpSync, rmSync, existsSync, renameSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import { home, place, folder } from "./util.mjs";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { home, place, folder, writeJson, log, wait } from "./util.mjs";
 import { program, run, title } from "./tools.mjs";
 
-const remove = process.argv.includes("--remove"), shortcut = !process.argv.includes("--no-shortcut");
+const remove = process.argv.includes("--remove"), shortcut = !process.argv.includes("--no-shortcut"), updating = process.argv.includes("--update");
 const source = dirname(dirname(fileURLToPath(import.meta.url))), app = place("app");
 const quote = (x) => "'" + x.replaceAll("'", "''") + "'";
 const ps = (text) => run("powershell.exe", ["-NoProfile", "-Command", "$ErrorActionPreference='Stop'; " + text]);
@@ -14,10 +15,56 @@ const say = (x) => console.log(x);
 // Closes only Tel Aviv's own window, so its files can be replaced.
 const own = (f) => "$_.CommandLine -like ('*' + " + quote(join(app, "src", f)) + " + '*')";
 await ps("Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { " + own("agent.mjs") + " -or " + own("team.mjs") + " } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }");
+
+// The new version has to start before it replaces the old one, and if anything goes wrong the
+// old one stays.
+async function put() {
+  const fresh = place("app-new"), old = place("app-old");
+  for (const x of [fresh, old]) if (existsSync(x) && (x === fresh || existsSync(app))) rmSync(x, { recursive: true, force: true });
+  folder("app-new");
+  for (const x of ["src", "package.json"]) cpSync(join(source, x), join(fresh, x), { recursive: true });
+  const version = (await run("git", ["-C", source, "rev-parse", "HEAD"])).out.trim();
+  writeJson(join(fresh, "installed.json"), { commit: /^[0-9a-f]{40}$/.test(version) ? version : "" });
+  const load = ["mcp", "team", "popup"].map((x) => "await import(" + JSON.stringify(pathToFileURL(join(fresh, "src", x + ".mjs")).href) + ");").join("");
+  const test = await run(process.execPath, ["--input-type=module", "-e", load + "console.log('starts');process.exit(0)"]);
+  const windows = await ps("foreach ($f in 'team', 'popup') { $e = $null; [Management.Automation.Language.Parser]::ParseFile((Join-Path " + quote(join(fresh, "src")) + " \"$f.ps1\"), [ref]$null, [ref]$e) | Out-Null; if ($e) { throw $e[0].Message } }");
+  if (!/^starts/m.test(test.out) || windows.code) throw Error("the new version doesn't start. " + (windows.code ? windows.out : test.out).trim().slice(-400));
+  const move = async (from, to) => {
+    for (let i = 0; ; i++)
+      try {
+        return renameSync(from, to);
+      } catch (e) {
+        if (i > 9) throw e;
+        await wait(300);
+      }
+  };
+  if (existsSync(app)) await move(app, old);
+  try {
+    await move(fresh, app);
+  } catch (e) {
+    if (existsSync(old)) await move(old, app);
+    throw e;
+  }
+  rmSync(old, { recursive: true, force: true });
+}
 if (!remove && resolve(source) !== resolve(app)) {
-  rmSync(app, { recursive: true, force: true });
-  folder("app");
-  for (const x of ["src", "package.json"]) cpSync(join(source, x), join(app, x), { recursive: true });
+  let problem = "";
+  try {
+    await put();
+  } catch (e) {
+    problem = e.message;
+    log("install", problem);
+  }
+  if (updating) {
+    writeJson(place("updated.json"), { ok: !problem });
+    // Brings the window back, on the new version or the old one.
+    if (!process.env.TEL_AVIV_TEST_API) spawn(process.execPath, [join(app, "src", "team.mjs")], { cwd: home, detached: true, stdio: "ignore", windowsHide: true }).unref();
+    process.exit(problem ? 1 : 0);
+  }
+  if (problem) {
+    say("Tel Aviv couldn't be installed: " + problem + (existsSync(app) ? " The version you had is still there." : ""));
+    process.exit(1);
+  }
 }
 const entry = join(app, "src", "mcp.mjs");
 let connected = 0;

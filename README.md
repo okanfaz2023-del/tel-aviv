@@ -8,9 +8,13 @@ Paste this into Claude or Codex. Swap OWNER/NAME for the project you were invite
 
 > Download Tel Aviv from https://github.com/okanfaz2023-del/tel-aviv into a temporary folder and run its install.ps1. If Git or Node is missing, ask me before installing it. Then tell me to restart you, and after that connect my project OWNER/NAME to Tel Aviv.
 
-To update, paste it again.
+**Updates:** when there's a new version, the Tel Aviv window shows **new version ready. update**. Click it once. The window closes and comes back on the new version. If a new version doesn't start, you keep the one you had.
 
 Needs Windows, and a GitHub account with access to the private project.
+
+The installer connects both Claude Code and Codex by itself, for every project. To check, ask "can you see the Tel Aviv tools?" after restarting.
+
+Other apps that support MCP can use it too: add a local (stdio) server with the command `node` and the argument `C:\Users\YOU\.tel-aviv\app\src\mcp.mjs`. They can send jobs, but jobs only run on Codex or Claude.
 
 ## Use
 
@@ -29,7 +33,7 @@ You don't have to ask for the rest. When your AI starts something it takes that 
 - **Friends never touch the real project.** Say "share this project with jake". Tel Aviv makes a separate private team copy and invites them to that. The real project stays with its owner alone.
 - **Only approved work reaches it.** The owner's Tel Aviv copies approved work from the team copy into the real project, and keeps another copy of every approved version on the owner's computer. It only adds. It never deletes or rewrites what's there.
 - **The owner decides.** By default, nobody else's work goes in until the owner clicks **add it**. The window says how many files it adds, changes and deletes.
-- **Automatic is a choice.** The owner can let finished work in by itself, per project, at the bottom right of the window.
+- **Automatic is a choice.** The owner can let finished work in by itself, for each project separately, with the switch beside the project's name.
 - **Two people, one file.** Both are warned. If the same lines changed, nothing is replaced until both versions are combined.
 - **Undo.** Any merged piece can be taken out again without losing later work.
 - **If someone wrecks the team copy,** everything pauses, nothing spreads to anyone's folder, and the owner can put it back with one click. The real project isn't affected.

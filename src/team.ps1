@@ -48,7 +48,8 @@ $x = @'
         <Button Name="Close" DockPanel.Dock="Right" Content="x" FontSize="15" Padding="12,8" shell:WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Close"/>
         <Button Name="Mini" DockPanel.Dock="Right" Content="_" FontSize="15" Padding="12,8" shell:WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Minimize"/>
         <TextBlock Name="Live" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,16,0" Foreground="DIM"/>
-        <Button Name="Project" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,16,0" Foreground="TEXT" shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
+        <Button Name="Rules" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,18,0" Padding="10,4" shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
+        <Button Name="Project" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,12,0" Foreground="TEXT" shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
       </DockPanel>
     </Border>
     <Border Name="NeedBox" Grid.Row="1" Background="PANEL" BorderBrush="LINE" BorderThickness="0,0,0,1"><ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="236" Focusable="False"><StackPanel Name="Needs" Margin="18,14,14,14"/></ScrollViewer></Border>
@@ -59,7 +60,7 @@ $x = @'
       <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" Focusable="False"><StackPanel Name="Feed" Margin="18,16,14,16"/></ScrollViewer>
     </Grid>
     <Border Grid.Row="3" BorderBrush="LINE" BorderThickness="0,1,0,0" Padding="18,9">
-      <DockPanel><Button Name="Rules" DockPanel.Dock="Right" Margin="16,0,0,0"/><TextBlock Name="Status" VerticalAlignment="Center" Foreground="DIM" TextTrimming="CharacterEllipsis"/></DockPanel>
+      <DockPanel><Button Name="Update" DockPanel.Dock="Right" Margin="16,0,0,0" Padding="10,3" Background="PURPLE" Foreground="BG" Visibility="Collapsed"/><TextBlock Name="Status" VerticalAlignment="Center" Foreground="DIM" TextTrimming="CharacterEllipsis"/></DockPanel>
     </Border>
   </Grid>
   </Border>
@@ -67,7 +68,7 @@ $x = @'
 '@
 foreach ($k in 'bg', 'panel', 'line', 'text', 'soft', 'dim', 'purple') { $x = $x -creplace ('"' + $k.ToUpper() + '"'), ('"' + $ink[$k] + '"') }
 $w = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader ([xml]$x)))
-$ui = @{}; foreach ($n in 'Word1', 'Word2', 'Cursor', 'Close', 'Mini', 'Live', 'Project', 'NeedBox', 'Needs', 'Left', 'Feed', 'Status', 'Rules') { $ui[$n] = $w.FindName($n) }
+$ui = @{}; foreach ($n in 'Word1', 'Word2', 'Cursor', 'Close', 'Mini', 'Live', 'Project', 'NeedBox', 'Needs', 'Left', 'Feed', 'Status', 'Rules', 'Update') { $ui[$n] = $w.FindName($n) }
 $word = 'M0 0H8V2H5V9H3V2H0ZM9 0H16V2H11V3.5H15V5.5H11V7H16V9H9ZM17.5 0H19.5V7H24V9H17.5ZM28 9V2H29V1H30V0H34V1H35V2H36V9H34V6H30V9ZM30 4H34V2H30ZM37 0H39V5H40V7H42V5H43V0H45V5H44V7H43V8H42V9H40V8H39V7H38V5H37ZM46 0H52V2H50V7H52V9H46V7H48V2H46ZM53 0H55V5H56V7H58V5H59V0H61V5H60V7H59V8H58V9H56V8H55V7H54V5H53Z'
 $ui.Word1.Data = [Windows.Media.Geometry]::Parse($word); $ui.Word2.Data = $ui.Word1.Data
 $ico = Join-Path $PSScriptRoot 'star.ico'; if (Test-Path $ico) { $w.Icon = [Windows.Media.Imaging.BitmapFrame]::Create([Uri]$ico, 'None', 'OnLoad') }
@@ -132,21 +133,30 @@ function Ago($iso) {
 }
 function Day($d) { $n = ([DateTime]::Now.Date - $d.Date).Days; if ($n -le 0) { 'today' } elseif ($n -eq 1) { 'yesterday' } else { $d.ToString('d MMM').ToLower() } }
 
-# The owner's switch. Loosening it takes two clicks, tightening it takes one.
+# The owner's switch, for the project named beside it. Loosening it takes two clicks on the
+# same project, tightening it takes one.
 function Show-Rules {
-  $r = $script:state.rules; $ui.Rules.IsEnabled = [bool]$r.mine; $ui.Rules.Opacity = 1; $ui.Rules.Foreground = $brush.soft
-  $ui.Rules.Content = if ($script:asking -gt $script:tick) { $ui.Rules.Foreground = $brush.amber; 'let friends add work without asking? click again' }
-    elseif ($r.automatic) { "finished work goes in by itself" } elseif ($r.mine) { "friends' work needs your OK" } else { "$($r.owners) OKs what goes in" }
+  $ui.Status.Text = [string]$script:line; $ui.Status.Foreground = $brush.dim
+  if (-not $script:state) { return }
+  $r = $script:state.rules; $b = $ui.Rules; $b.IsEnabled = [bool]$r.mine; $b.Opacity = 1; $b.Foreground = $brush.soft; $b.BorderThickness = [int][bool]$r.mine
+  if ($script:asking -and $script:askingFor -ne $script:state.repo) { $script:asking = 0 }
+  if ($script:asking -gt $script:tick) {
+    $b.Foreground = $brush.amber; $b.Content = 'sure? click again'
+    $ui.Status.Text = "friends' finished work would go into $($script:state.repo) without asking you. big deletes still wait for you"; $ui.Status.Foreground = $brush.amber
+  } elseif ($r.mine) {
+    $b.Content = if ($r.automatic) { 'friends add freely' } else { 'friends ask me first' }
+    $b.ToolTip = if ($r.automatic) { "Only for $($script:state.repo). Finished work goes in by itself. Click to have friends ask you first." } else { "Only for $($script:state.repo). Nothing friends make goes in until you click add it. Click to change." }
+  } else { $b.Content = if ($r.automatic) { 'work goes in by itself' } else { "$($r.owners) OKs changes" }; $b.ToolTip = $null }
 }
 $ui.Rules.Add_Click({
   if (-not $script:state) { return }
-  if ($script:state.rules.automatic) { Tell @{ type = 'rules'; automatic = $false } }
-  elseif ($script:asking -gt $script:tick) { $script:asking = 0; Tell @{ type = 'rules'; automatic = $true } }
-  else { $script:asking = $script:tick + 12 }
-  Show-Rules
+  $repo = $script:state.repo
+  if ($script:state.rules.automatic) { Tell @{ type = 'rules'; repo = $repo; automatic = $false } }
+  elseif ($script:asking -gt $script:tick -and $script:askingFor -eq $repo) { $script:asking = 0; Tell @{ type = 'rules'; repo = $repo; automatic = $true }; Show-Rules }
+  else { $script:asking = $script:tick + 12; $script:askingFor = $repo; Show-Rules }
 })
 function Draw {
-  $s = $script:state; Show-Rules
+  $s = $script:state
   $ui.Left.Children.Clear(); $ui.Feed.Children.Clear()
   $ui.Project.Content = $s.repo; $ui.Project.IsEnabled = @($s.projects).Count -gt 1; $ui.Project.Opacity = 1
   Show-Needs
@@ -195,6 +205,7 @@ function Draw {
   }
 }
 $ui.Close.Add_Click({ $w.Close() }); $ui.Mini.Add_Click({ $w.WindowState = 'Minimized' }); $ui.Project.Add_Click({ Tell @{ type = 'project' } })
+$ui.Update.Add_Click({ Tell @{ type = 'update'; commit = [string]$ui.Update.Tag } })
 
 function Update {
   try { $raw = [IO.File]::ReadAllText($Data, [Text.Encoding]::UTF8) } catch { return }
@@ -208,7 +219,10 @@ function Update {
   }
   $ui.Live.Text = if ($d.problem) { 'offline' } elseif ($d.data) { 'up to date' } else { 'loading' }
   $ui.Live.Foreground = if ($d.problem) { $brush.amber } elseif ($d.data) { $brush.green } else { $brush.dim }
-  $ui.Status.Text = if ($d.problem) { [string]$d.problem } elseif ($d.status) { [string]$d.status } else { 'updates by itself' }
+  $script:line = if ($d.problem) { [string]$d.problem } elseif ($d.status) { [string]$d.status } else { 'updates by itself' }
+  Show-Rules
+  $ui.Update.Visibility = if ($d.update) { 'Visible' } else { 'Collapsed' }
+  if ($d.update) { $ui.Update.Content = 'new version ready. update'; $ui.Update.Tag = $d.update.commit; $ui.Update.ToolTip = "What's new:`n" + (@($d.update.news) -join "`n") }
   if ($d.note -and $d.note.id -ne $script:note) {
     $script:note = $d.note.id
     if ($d.note.kind -eq 'front') { if ($w.WindowState -eq 'Minimized') { $w.WindowState = 'Normal' }; $w.Activate() | Out-Null }

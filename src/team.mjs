@@ -6,13 +6,14 @@ import { spawn } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { config, home, folder, newId, writeJson, hide, log, need, wait, Problem } from "./util.mjs";
+import { config, home, folder, place, newId, readJson, writeJson, hide, log, need, wait, Problem } from "./util.mjs";
 import { git, hub, isSha } from "./git.mjs";
 import { preview } from "./work.mjs";
 import { teamData } from "./team-data.mjs";
 import { decide, putBack, setRules, settle } from "./guard.mjs";
 import { Agent, listen } from "./agent.mjs";
 import { closePopups } from "./popup.mjs";
+import { newer, update } from "./update.mjs";
 
 const pipe = "\\\\.\\pipe\\tel-aviv-team-" + createHash("sha256").update(home).digest("hex").slice(0, 16);
 
@@ -31,10 +32,10 @@ export async function fetchFile(root, m) {
 }
 
 async function main() {
-  let at = 0, note = null, problem = "", status = process.env.TEL_AVIV_PRACTICE ? "practice project. the people are pretend and nothing leaves this PC" : "", data = null, closed = false;
+  let at = 0, note = null, problem = "", status = process.env.TEL_AVIV_PRACTICE ? "practice project. the people are pretend and nothing leaves this PC" : "", data = null, closed = false, fresh = null;
   const file = join(folder("tmp"), "team-" + newId() + ".json");
   const calm = () => (data?.safe?.state === "safe" ? "your real project is locked. only you can change it" : "on. jobs can reach you while this window is open");
-  const draw = () => !closed && writeJson(file, { data, problem, status: status || calm(), note });
+  const draw = () => !closed && writeJson(file, { data, problem, status: status || calm(), note, update: fresh });
   const say = (x) => ((note = { id: newId(), ...x }), draw());
   const server = createServer((s) => {
     s.on("error", () => {});
@@ -86,9 +87,9 @@ async function main() {
     const repo = current();
     try {
       need(repo, "No project is connected yet. Tell your Claude or Codex: connect my project to Tel Aviv.");
-      const fresh = await teamData(repo);
-      if (repo === current()) [data, problem] = [fresh, ""];
-      announce(repo, fresh.needs);
+      const now = await teamData(repo);
+      if (repo === current()) [data, problem] = [now, ""];
+      announce(repo, now.needs);
     } catch (e) {
       problem = e instanceof Problem ? e.message : "Something went wrong while updating.";
       if (!(e instanceof Problem)) log("team", e.stack);
@@ -121,6 +122,14 @@ async function main() {
     }
     const repo = current(), root = config().projects?.[repo]?.folder;
     try {
+      if (m.type === "update") {
+        need(fresh && m.commit === fresh.commit, "That changed while you were looking. Try again.");
+        need(!agent.running && !agent.active, "A job is running. Update when it's done.");
+        status = "getting the new version. this window closes and comes back";
+        draw();
+        (await update(fresh.commit)).on("error", (e) => log("update", e.message)).unref();
+        return;
+      }
       if (m.type === "project") {
         at++;
         data = null;
@@ -139,9 +148,9 @@ async function main() {
         else await answer(repo, n, m.yes === true);
         await reading;
         await read();
-      } else if (m.type === "rules") {
+      } else if (m.type === "rules" && m.repo === repo) {
         await setRules(repo, m.automatic === true);
-        status = m.automatic ? "friends' finished work now goes in by itself" : "friends' work now needs your OK";
+        status = m.automatic ? "friends' finished work now goes into " + repo + " by itself" : "friends now ask you before anything goes into " + repo;
         await reading;
         await read();
       } else if (m.type === "open") {
@@ -158,6 +167,16 @@ async function main() {
       draw();
     }
   });
+  // Said once, after an update brought this window back.
+  const after = readJson(place("updated.json"), null);
+  rmSync(place("updated.json"), { force: true });
+  if (after) agent.popup(after.ok ? { from: "tel aviv", title: "Updated", body: "You're on the new version. Restart Claude and Codex so they use it too.", buttons: [{ text: "OK", value: "ok", main: true }] } : { from: "tel aviv", title: "The update didn't work", body: "You're still on the version you had, and nothing was lost. Tell whoever made the update.", buttons: [{ text: "OK", value: "ok", main: true }] });
+  const look = async () => {
+    fresh = await newer().catch((e) => (log("new version", e.message), fresh));
+    draw();
+  };
+  look();
+  setInterval(() => closed || look(), 15 * 60000);
   await read();
   setInterval(() => closed || read(), 12000);
   // If Tel Aviv was closed during a job and opened again, the earlier one is still

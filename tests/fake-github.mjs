@@ -31,6 +31,7 @@ export function fakeGitHub(people) {
     if (path === "/user/repos") return send((db.made = { full_name: "team/game", ...body }), 201);
     const asked = /^\/repos\/team\/game\/collaborators\/(.+)$/.exec(path);
     if (asked && req.method === "PUT") { (db.invited ||= []).push(asked[1]); return send({}, 201); }
+    if (path.includes("/tel-aviv/compare/")) { const r = db.compare?.(path.split("/compare/")[1]); return r ? send(r) : send({ message: "Not Found" }, 404); }
     if (path === "/repos/team/game") return send({ private: true, default_branch: "main", permissions: { push: true } });
     if (path.endsWith("/collaborators")) return send(people.map((login) => ({ login, permissions: { push: true, admin: !db.admins || db.admins.includes(login) } })));
     if (path.endsWith("/issues") && req.method === "POST") {
