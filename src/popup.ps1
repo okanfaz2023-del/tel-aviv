@@ -75,6 +75,8 @@ $ico = Join-Path $PSScriptRoot 'star.ico'; if (Test-Path $ico) { $w.Icon = [Wind
 $get = { param($n) $w.FindName($n) }
 function Set-Text($name, $value) { $t = & $get $name; if ($value) { $t.Text = [string]$value } else { $t.Visibility = 'Collapsed' } }
 Set-Text 'From' $d.from; Set-Text 'Head' $d.title; Set-Text 'Body' $d.body; Set-Text 'Uses' $d.uses; Set-Text 'Warn' $d.warn
+if ($d.loud) { $q = & $get 'Warn'; $q.Foreground = $conv.ConvertFromString($ink.red); $q.FontWeight = 'SemiBold' }
+$see = if ($d.read) { [string]$d.read } else { 'See full job' }
 $script:answer = 'later'
 function Add-Button($text, $value, $main) {
   $b = New-Object Windows.Controls.Button
@@ -86,7 +88,7 @@ function Add-Button($text, $value, $main) {
     param($s, $e)
     if ($s.Tag -eq 'full') {
       $f = $w.FindName('Full')
-      if ($f.Visibility -eq 'Visible') { $f.Visibility = 'Collapsed'; $s.Content = 'see full job' } else { $f.Visibility = 'Visible'; $s.Content = 'hide full job' }
+      if ($f.Visibility -eq 'Visible') { $f.Visibility = 'Collapsed'; $s.Content = $see.ToLower() } else { $f.Visibility = 'Visible'; $s.Content = 'hide' }
       return
     }
     $script:answer = $s.Tag; $w.Close()
@@ -94,7 +96,7 @@ function Add-Button($text, $value, $main) {
   (& $get 'Buttons').Children.Add($b) | Out-Null
 }
 foreach ($b in $d.buttons) { Add-Button $b.text $b.value $b.main }
-if ($d.full) { (& $get 'Full').Text = [string]$d.full; Add-Button 'See full job' 'full' $false }
+if ($d.full) { (& $get 'Full').Text = [string]$d.full; Add-Button $see 'full' $false }
 (& $get 'Close').Add_Click({ $script:answer = 'later'; $w.Close() })
 $corner = { $a = [Windows.SystemParameters]::WorkArea; $w.Left = $a.Right - $w.ActualWidth - 6 - 26 * [int]$d.slot; $w.Top = $a.Bottom - $w.ActualHeight - 6 - 46 * [int]$d.slot }
 $w.Add_Loaded($corner); $w.Add_SizeChanged($corner)

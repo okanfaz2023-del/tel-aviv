@@ -130,11 +130,19 @@ function save(at, units) {
   for (const f of readdirSync(join(at, "parts"))) if (!names.has(f)) rmSync(join(at, "parts", f), { force: true });
 }
 
+const extras = new Set(["Lighting", "SoundService", "MaterialService", "TextChatService", "Teams"]);
 // Ordinary deleting is part of building. A big piece of the game vanishing at once isn't.
 function lost(before, now) {
   const still = new Set(Object.values(now).map((x) => x[0])), all = Object.entries(before), sum = (l) => l.reduce((n, x) => n + x[1][1], 0);
   const gone = all.filter(([k, [h, n]]) => !still.has(h) && (!now[k] || (n > 4000 && now[k][1] < n * 0.3)));
-  return all.length >= 8 && (gone.length >= Math.max(5, all.length / 4) || (gone.length && sum(gone) >= sum(all) / 4)) ? gone.map((x) => x[0]) : [];
+  if (!gone.length) return [];
+  // Lighting and chat settings are in every new game, so what people built is counted without them.
+  const made = (l) => l.filter(([k]) => !extras.has(JSON.parse(k)[0])).length;
+  const everything = gone.length === all.length || (made(all) > 0 && made(gone) === made(all));
+  // One model is one thing however big it is, so its size counts as well.
+  const most = (made(gone) >= 3 && made(gone) >= made(all) / 2) || (sum(gone) > 4000 && sum(gone) >= sum(all) / 2);
+  const many = all.length >= 8 && (gone.length >= Math.max(5, all.length / 4) || sum(gone) >= sum(all) / 4);
+  return everything || most || many ? gone.map((x) => x[0]) : [];
 }
 
 export async function watch(live, { again = process.env.TEL_AVIV_TEST_API ? 300 : 15000, find = liveWindow } = {}) {

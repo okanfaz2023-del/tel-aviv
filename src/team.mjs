@@ -40,7 +40,7 @@ async function main() {
   const copied = new Map(); // when each live game was last copied
   const backedUp = (live) => (Date.now() - (copied.get(live.id) || 0) < 200000 ? "live in " + live.name + ". copies are kept by themselves, so anything wrecked can be put back" : "live in " + live.name + ". open it in Studio so Tel Aviv can keep copies of it");
   const calm = () => (data?.rules?.live ? backedUp(data.rules.live) : data?.safe?.state === "safe" ? "your real project is locked. only you can change it" : "on. jobs can reach you while this window is open");
-  const draw = () => !closed && writeJson(file, { data, problem, status: status || calm(), note, update: fresh, empty: !current(), tabs: repos().map((r) => ({ repo: r, name: r.split("/")[1], on: r === current(), needs: seen.get(r)?.data.needs.length || 0 })) });
+  const draw = () => !closed && writeJson(file, { data: data && { ...data, needs: data.needs.map(({ full, ...n }) => n) }, problem, status: status || calm(), note, update: fresh, empty: !current(), tabs: repos().map((r) => ({ repo: r, name: r.split("/")[1], on: r === current(), needs: seen.get(r)?.data.needs.length || 0 })) });
   const say = (x) => ((note = { id: newId(), ...x }), draw());
   const server = createServer((s) => {
     s.on("error", () => {});
@@ -84,12 +84,18 @@ async function main() {
       const id = n.key + n.state;
       if (!["approve", "outside"].includes(n.kind) && !(n.kind === "lost" && seen.get(repo)?.data.rules.mine) || told.has(id) || closed) continue;
       told.add(id);
-      const ok = n.kind === "approve";
-      agent.popup({
-        from: (ok ? n.who + " finished something" : n.kind === "lost" ? "something big was deleted" : "someone went around you") + (repos().length > 1 ? " in " + repo.split("/")[1] : ""), title: ok ? n.title : n.text, body: n.detail, warn: n.deletes ? "This deletes files. Make sure you expect that." : "",
-        buttons: ok ? [{ text: n.deletes ? "Add it, deletes " + n.deletes : "Add it", value: "yes", main: true }, { text: "Say no", value: "no" }, { text: "Later", value: "later" }] : [{ text: "Put it back", value: "yes", main: true }, { text: "Leave it", value: "later" }],
-      }).then((a) => ["yes", "no"].includes(a) && answer(repo, n, a === "yes").then(read));
+      question(repo, n);
     }
+  };
+  const asking = new Set();
+  const question = (repo, n) => {
+      const id = n.key + n.state, ok = n.kind === "approve", add = { text: n.deletes ? "Add it, deletes " + n.deletes : "Add it", value: "yes", main: !n.loud };
+      if (asking.has(id)) return;
+      asking.add(id);
+      agent.popup({
+        from: (ok ? n.who + " finished something" : n.kind === "lost" ? "something big was deleted" : "someone went around you") + (repos().length > 1 ? " in " + repo.split("/")[1] : ""), title: ok ? n.title : n.text, body: n.detail, warn: [n.warn, n.deletes && "This deletes files. Make sure you expect that."].filter(Boolean).join("\n"), loud: n.loud, full: n.full, read: "Read what's inside",
+        buttons: ok ? [add, { text: "Say no", value: "no", main: n.loud }, { text: "Later", value: "later" }] : [{ text: "Put it back", value: "yes", main: true }, { text: "Leave it", value: "later" }],
+      }).then((a) => (asking.delete(id), ["yes", "no"].includes(a) && answer(repo, n, a === "yes").then(read)));
   };
   let reading = null;
   const read = () => (reading ||= (async () => {
@@ -181,6 +187,8 @@ async function main() {
       } else if (m.type === "answer") {
         const n = data?.needs.find((x) => x.key === m.key && x.state === m.state && ["approve", "outside", "lost"].includes(x.kind));
         if (!n) status = "that changed while you were looking. check it again";
+        // With scripts in it, adding always goes through the popup that shows them.
+        else if (m.yes === true && n.warn) question(repo, n);
         else await answer(repo, n, m.yes === true);
         await reading;
         await read();

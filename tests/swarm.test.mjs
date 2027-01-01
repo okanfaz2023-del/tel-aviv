@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import { writeFileSync, readFileSync, mkdirSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { git, path, remote, box, ask, agent, use, hub } from "./world.mjs";
+import { rbxm } from "./rbxm.mjs";
 
 // Three people, each with their own pretend Studio, on a new game that has no code map at all.
 const team = ["alice", "jake99", "sam"], store = (who) => join(box, who + "-studio.json"), win = "telaviv-game.rbxlx";
 const env = (who) => ({ TEL_AVIV_TEST_STUDIO: join(dirname(new URL(import.meta.url).pathname.slice(1)), "fake-studio.mjs"), FAKE_STUDIO: store(who) });
 const go = (who, tool, args) => ask(who, tool, args, env(who));
-const b64 = (x) => Buffer.from(x).toString("base64");
+const b64 = (x) => rbxm([["Model", x], ["Part", "Base"]]).toString("base64"), saved = (f) => readFileSync(f).toString("base64");
 const build = (who, name, what) => { const s = JSON.parse(readFileSync(store(who), "utf8")); (s.games[win] ||= {})[name] = b64(what); writeFileSync(store(who), JSON.stringify(s)); };
 const game = (who) => JSON.parse(readFileSync(store(who), "utf8")).games[win];
 const ok = (r) => (assert.ok(!r.error, JSON.stringify(r)), r);
@@ -50,9 +51,9 @@ test("two people on the very same part: nobody's is lost, and they're told", asy
   assert.equal(ok(await go("jake99", "share_work", { title: "Jake's" })).added_to_main, true);
   const r = await go("sam", "share_work", { title: "Sam's" });
   assert.match(r.text, /changed the same lines|clash/, JSON.stringify(r));
-  assert.equal(readFileSync(path("sam", file), "utf8"), "sam's");
+  assert.equal(saved(path("sam", file)), b64("sam's"));
   const l = await go("sam", "get_latest");
-  assert.equal(l.clash, true); assert.equal(readFileSync(l.files[0].team_version, "utf8"), "jake's", "both versions are there to choose from");
+  assert.equal(l.clash, true); assert.equal(saved(l.files[0].team_version), b64("jake's"), "both versions are there to choose from");
   // Not saved to the project yet: an update leaves it alone and says so.
   build("alice", part, "alice's"); ok(await go("alice", "get_latest"));
   const o = ok(await go("alice", "studio_open"));

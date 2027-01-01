@@ -1,9 +1,9 @@
 // Gathers what the team is doing into one picture for the Team window.
 import { existsSync, readFileSync } from "node:fs";
-import { config, place, readJson } from "./util.mjs";
+import { config, place, readJson, log } from "./util.mjs";
 import * as gh from "./github.mjs";
 import { label, unpack, stateOf, states, readComputers, overlap } from "./jobs.mjs";
-import { rules, outside } from "./guard.mjs";
+import { rules, outside, scriptsIn } from "./guard.mjs";
 import { hasStudio } from "./studio.mjs";
 import { warning } from "./net.mjs";
 
@@ -80,7 +80,8 @@ export async function teamData(repo) {
     const base = { key, at: p.created_at, commit: files.length ? p.head.sha : "", ref: p.head.ref };
     if (open && ours && p.user.login !== me && rule.mine) {
       const n = (s) => all.filter(s).length, gone = n((f) => f.status === "removed"), fresh = n((f) => f.status === "added"), parts = [fresh && "adds " + count(fresh, "file"), all.length - gone - fresh && "changes " + count(all.length - gone - fresh, "file"), gone && "deletes " + count(gone, "file")].filter(Boolean);
-      needs.push({ ...base, kind: "approve", state: p.head.sha, number: p.number, title: p.title, who: nick(p.user.login), deletes: gone, text: nick(p.user.login) + " wants to add: " + p.title, detail: parts.join(", ") + ". Nothing goes in until you say so.", say: "Check " + nick(p.user.login) + "'s work \"" + p.title + "\" on branch " + p.head.ref + " before I let it in. Tell me in plain words what it does and if it breaks anything. Don't add it yourself." });
+      const found = await once("scripts" + p.head.sha, () => scriptsIn(config().projects[repo].folder, repo, p.head.sha)).catch((e) => (log("scripts", e.message), { warn: "Careful: Tel Aviv couldn't check this for hidden scripts yet.", loud: true, full: "" }));
+      needs.push({ ...base, ...found, kind: "approve", state: p.head.sha, number: p.number, title: p.title, who: nick(p.user.login), deletes: gone, text: nick(p.user.login) + " wants to add: " + p.title, detail: parts.join(", ") + ". Nothing goes in until you say so.", say: "Check " + nick(p.user.login) + "'s work \"" + p.title + "\" on branch " + p.head.ref + " before I let it in. Tell me in plain words what it does and if it breaks anything. Don't add it yourself." });
     } else if (open && ours && p.user.login === me && !rule.mine && !rule.automatic) active.push({ number: p.number, title: p.title, state: "approval", to: owners, where: "", mine: false, missing: "", now: "", at: p.created_at });
     else if (open && ours && p.user.login === me && hidden[key] !== "shared")
       needs.push({ ...base, kind: "done", state: "shared", text: "You shared " + p.title + ", but it isn't in the project yet", detail: "", say: "Add my shared work " + p.title + " to the project." });

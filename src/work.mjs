@@ -8,6 +8,7 @@ import { git, project, repoName, repoUrl, mainBranch, fetchRef, snapshot, checkO
 import { busy, claim, release, look, overlap, called, readComputers, stateOf, states, unpack, label, setState, shareComputer } from "./jobs.mjs";
 import { abilities } from "./tools.mjs";
 import { putIn, putBack, calm, isTeam } from "./guard.mjs";
+import { inChange } from "./scripts.mjs";
 
 export async function connect({ folder: path, repo, name }) {
   let found = null;
@@ -93,6 +94,8 @@ export async function getResult(path, number) {
     const rows = present.split("\0").filter(Boolean);
     out.preview_folder = await preview(x.root, x.result.commit, rows, dir);
     out.open = rows.slice(0, 50).map((r) => join(dir, r));
+    const found = await inChange(x.root, x.job.commit, x.result.commit);
+    if (found) out.look_first = "Tell the user, and read it yourself before using this: " + found.warn.replace(/\n/g, " ");
     out.changes = (await git(x.root, ["diff", "--stat=100", x.job.commit, x.result.commit])).slice(-4000);
   }
   return out;

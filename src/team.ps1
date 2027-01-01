@@ -106,7 +106,8 @@ function Show-Needs {
       if ($n.kind -eq 'approve') { $go.Children.Add((Small 'say no' @{ type = 'answer'; key = $n.key; state = $n.state; yes = $false })) | Out-Null }
       else { $go.Children.Add((Small 'leave it' @{ type = 'hide'; key = $n.key })) | Out-Null }
       $yes = @{ type = 'answer'; key = $n.key; state = $n.state; yes = $true }
-      if ($n.deletes) {
+      if ($n.warn) { $b = Small 'read it first' $yes $true }
+      elseif ($n.deletes) {
         # Deleting needs a second click, with the number in plain sight.
         $b = Small 'add it' $null $true; $b.Tag = @($yes, "deletes $($n.deletes). sure?")
         $b.Add_Click({ param($s, $e) if ($s.Content.Text -eq 'add it') { $s.Content.Text = $s.Tag[1] } else { Tell $s.Tag[0] } })
@@ -123,6 +124,7 @@ function Show-Needs {
     $t = New-Object Windows.Controls.StackPanel; $tone = if ($n.kind -eq 'problem' -or $n.kind -eq 'outside' -or $n.kind -eq 'lost') { 'red' } else { 'text' }
     $t.Children.Add((Line @(@($n.text, $tone, $true), @(('  ' + (Ago $n.at)), 'dim')))) | Out-Null
     if ($n.detail) { $d = [string]$n.detail; if ($d.Length -gt 180) { $d = $d.Substring(0, 177) + '...' }; $t.Children.Add((Line @(, @($d, $(if ($n.state -eq 'setup' -or $n.deletes) { 'amber' } else { 'soft' }))))) | Out-Null }
+    if ($n.warn) { $t.Children.Add((Line @(, @([string]$n.warn, $(if ($n.loud) { 'red' } else { 'amber' }))))) | Out-Null }
     if ($n.say) { $t.Children.Add((Line @(@($(if ($n.kind -eq 'approve') { 'not sure? ask your Claude or Codex: ' } else { 'tell your Claude or Codex: ' }), 'dim'), @($n.say, 'soft')))) | Out-Null }
     $row.Children.Add($t) | Out-Null; $ui.Needs.Children.Add($row) | Out-Null
   }

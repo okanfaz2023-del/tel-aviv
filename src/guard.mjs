@@ -2,8 +2,9 @@
 import { existsSync } from "node:fs";
 import { need, wait, newId, place, folder, config, readJson, writeJson, saveProject, hide, Problem } from "./util.mjs";
 import * as gh from "./github.mjs";
-import { git, isSha, mainBranch, fetchRef, combine, changed, pushNew, startOf, hub, project, repoUrl, repoName } from "./git.mjs";
+import { git, isSha, mainBranch, fetchRef, fetchFrom, combine, changed, pushNew, startOf, hub, project, repoUrl, repoName } from "./git.mjs";
 import { label, pack, unpack, busy, overlap } from "./jobs.mjs";
+import { inChange } from "./scripts.mjs";
 
 // ---- The real project and the team copy
 //
@@ -24,8 +25,7 @@ export async function shareProject(path, { people = [] }) {
     const name = real.split("/")[1] + "-team", old = await gh.repoInfo(me + "/" + name, { missing: null });
     need(!old || (await isTeam(old.full_name)), "You already have a different GitHub project called " + name + ". Rename it first.");
     team = (old || (await gh.addRepo({ name, private: true, description: "Team copy of " + real + ". Made by Tel Aviv." }))).full_name.toLowerCase();
-    await git(root, ["fetch", "--quiet", "--no-tags", "origin", "refs/heads/" + info.default_branch]);
-    const main = await git(root, ["rev-parse", "FETCH_HEAD^{commit}"]);
+    const main = await fetchFrom(root, "origin", "refs/heads/" + info.default_branch);
     if (await git(root, ["grep", "-l", "filter=lfs", main, "--", ".gitattributes", "**/.gitattributes"], { ok: [0, 1] })) await git(root, ["lfs", "push", repoUrl(team), main]);
     await git(root, ["push", "--quiet", "--no-follow-tags", repoUrl(team), main + ":refs/heads/" + info.default_branch]);
     if (!(await isTeam(team))) await gh.addIssue(team, { title: "Tel Aviv: this is a team copy", body: "Friends work here. The real project is separate, and only its owner can change it.", labels: [label.team] });
@@ -176,6 +176,19 @@ async function merge(root, repo, number, commit, branch) {
 }
 
 // Deleting or rewriting a large part of the project always needs the owner, even on "automatic".
+// So does anything with a red warning. Work from before this rule went in under the old one.
+const newRule = Date.parse("2027-01-01T23:37:39Z"), loud = new Map();
+async function risky(repo, before, after, at) {
+  if (at && Date.parse(at) < newRule) return false;
+  const key = repo + before + after;
+  if (!loud.has(key))
+    loud.set(key, await (async () => {
+      const root = config().projects?.[repo]?.folder || places.get(repo);
+      for (const c of [before, after]) await have(root, c);
+      return !!(await inChange(root, before, after))?.loud;
+    })().catch(() => true));
+  return loud.get(key);
+}
 const sizes = new Map(), places = new Map();
 async function big(repo, before, after) {
   const key = before + after;
@@ -205,9 +218,16 @@ export async function calm(repo, root) {
 
 export async function putIn(root, repo, number, commit, branch, { fixing = false } = {}) {
   const r = fixing ? await rules(repo) : await calm(repo, root);
-  if (!r.mine && (!r.automatic || (await big(repo, await fetchRef(root, "refs/heads/" + branch), commit)))) return { waiting: r.owners.join(" or ") };
+  const main = await fetchRef(root, "refs/heads/" + branch);
+  if (!r.mine && (!r.automatic || (await big(repo, main, commit)) || (await risky(repo, await git(root, ["merge-base", main, commit]), commit)))) return { waiting: r.owners.join(" or ") };
   const refused = await merge(root, repo, number, commit, branch);
   return refused ? { refused } : { added: true };
+}
+
+// Scripts hidden in what someone wants to add, for the owner to read first.
+export async function scriptsIn(root, repo, sha) {
+  await have(root, sha);
+  return inChange(root, await git(root, ["merge-base", await fetchRef(root, "refs/heads/" + (await mainBranch(root))), sha]), sha);
 }
 
 // The owner's answer, from a real click. It covers exactly the version that was shown.
@@ -252,7 +272,7 @@ async function judge(repo, r, rows, known) {
       if (owner(x) || none(x.after)) continue;
       // Deleted and made again counts as replacing the history.
       if (none(x.before)) add(x, { before: rows.slice(i + 1).find((y) => !none(y.before))?.before || "", wiped: true });
-      else if (!(r.automatic && x.activity_type !== "force_push" && !(await big(repo, x.before, x.after)))) add(x);
+      else if (!(r.automatic && x.activity_type !== "force_push" && !(await big(repo, x.before, x.after)) && !(await risky(repo, x.before, x.after, x.timestamp)))) add(x);
     }
   return bad;
 }

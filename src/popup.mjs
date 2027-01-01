@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { rmSync } from "node:fs";
 import { folder, newId, writeJson, log } from "./util.mjs";
+import { plain, line } from "./scripts.mjs";
 
 const open = new Set(), slots = [];
 // Closing the Team window takes unanswered popups with it. A running job keeps its own.
@@ -15,7 +16,8 @@ export function popup(data) {
   // Several at once step up the screen instead of hiding each other.
   const slot = [0, 1, 2, 3, 4].find((i) => !slots[i]) ?? 5;
   slots[slot] = true;
-  writeJson(file, { ...data, slot });
+  const shown = Object.fromEntries(["body", "uses", "warn", "full"].filter((k) => data[k]).map((k) => [k, plain(data[k])]));
+  writeJson(file, { ...data, ...shown, from: line(data.from || "", 120), title: line(data.title || "", 160), slot });
   return new Promise((resolve) => {
     let out = "", err = "";
     const child = spawn("powershell.exe", ["-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", script, "-Data", file, "-Owner", String(process.pid)], { windowsHide: true });

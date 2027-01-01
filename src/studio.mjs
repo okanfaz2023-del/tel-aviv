@@ -10,6 +10,7 @@ import { secretText } from "./safety.mjs";
 import { appPath, same } from "./tools.mjs";
 import { rules, setLive } from "./guard.mjs";
 import { popup } from "./popup.mjs";
+import { review, inTree } from "./scripts.mjs";
 
 const studioName = "Roblox Studio", dir = "studio";
 export const usesStudio = (job) => [...(job.tools || []), ...(job.apps || [])].some((n) => same(n, studioName));
@@ -108,7 +109,9 @@ async function offer(s, id, piece) {
     i.Name = I.path[#I.path]
     T.new[table.concat(I.path, "/")] = i
     local now = find(I.path)
-    return answer({ new = hash(pack(i)), now = now and hash(pack(now)) or nil })`);
+    local n = i:IsA("LuaSourceContainer") and 1 or 0
+    for _, x in i:GetDescendants() do if x:IsA("LuaSourceContainer") then n += 1 end end
+    return answer({ new = hash(pack(i)), now = now and hash(pack(now)) or nil, scripts = n })`);
 }
 const putIn = (s, id, path) => ask(s, id, "put", { path }, `
     local key = table.concat(I.path, "/")
@@ -418,26 +421,30 @@ export async function toGame(path, click = popup) {
   need((await git(root, ["rev-parse", "HEAD"])) === main && !(await unfinished(root, main)).length, "Only work that's in the project can go into the real game. Share this folder's work and call get_latest first.");
   const s = await connect();
   try {
-    const game = await realGame(s, repo), known = readJson(game.notes, {}).parts || {}, pieces = [...readCode(root).pieces, ...readBuilt(root)], todo = [], changed = [];
+    const game = await realGame(s, repo), told = readJson(game.notes, {}), known = told.parts || {}, pieces = [...readCode(root).pieces, ...readBuilt(root)], todo = [], changed = [];
     for (const p of pieces) {
       if (p.file) p.data = readFileSync(p.file);
       const k = key(p.path), r = await offer(s, game.id, p);
       if (r.now === r.new) known[k] = { file: stamp(p), studio: r.now };
       // Built on in the real game since it was last saved from there or put in: that's newer work.
       else if (r.now && known[k] && r.now !== known[k].studio) changed.push(k);
-      else todo.push({ ...p, k, now: r.now });
+      else todo.push({ ...p, k, now: r.now, scripts: r.scripts });
     }
-    writeJson(game.notes, { parts: known });
+    writeJson(game.notes, { ...told, parts: known });
     if (!todo.length) return { put_in: [], changed_in_game: changed, note: changed.length ? "" : "The real game already has everything." };
     const over = todo.filter((x) => x.now), line = (x) => "- " + x.k;
+    // Studio's own count is checked too, so a build can't look empty here and not be.
+    const found = review(todo.flatMap((x) => (x.tree ? inTree(x.k, x.tree) : [{ label: x.k, data: x.data, expect: x.scripts }])), new Set(told.seen));
     const r = await click({
       from: "your real game", title: "Put the team's approved work into " + game.name + "?",
       body: todo.slice(0, 7).map((x) => (x.now ? "replaces " : "adds ") + x.k).join("\n") + (todo.length > 7 ? "\nand " + (todo.length - 7) + " more" : ""),
       uses: "Players won't see it until you publish." + (over.length ? " A copy of what it replaces is kept on this computer." : ""),
-      warn: changed.length ? "Left alone, because it was changed in the real game: " + changed.join(", ") : "",
-      full: todo.map(line).join("\n"), buttons: [{ text: "Put it in", value: "yes", main: true }, { text: "Not now", value: "no" }],
+      warn: [found?.warn, changed.length && "Left alone, because it was changed in the real game: " + changed.join(", ")].filter(Boolean).join("\n"), loud: found?.loud,
+      full: todo.map(line).join("\n") + (found?.full ? "\n\n\n" + found.full : ""), read: found?.warn ? "Read what's inside" : "See everything",
+      buttons: [{ text: "Put it in", value: "yes", main: !found?.loud }, { text: "Not now", value: "no", main: found?.loud }],
     });
     if (r !== "yes") return { put_in: [], note: "The user didn't click put it in, so the real game wasn't changed." };
+    told.seen = [...new Set([...(told.seen || []), ...(found?.marks || [])])].slice(-5000);
     const safe = folder("safe", "studio-" + repo.replace("/", "__"), new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")), put = [];
     for (const x of over) {
       const old = await takeOut(s, game.id, x.path);
@@ -450,7 +457,7 @@ export async function toGame(path, click = popup) {
       if (r.now !== x.now) { changed.push(x.k); continue; }
       known[x.k] = { file: stamp(x), studio: (await putIn(s, game.id, x.path)).hash };
       put.push(x.k);
-      writeJson(game.notes, { parts: known });
+      writeJson(game.notes, { ...told, parts: known });
     }
     return { put_in: put, changed_in_game: changed, backup: over.length ? safe : undefined, note: "It's in " + game.name + " in Studio but not published. Ask the user to look and playtest first. Ctrl+Z in Studio takes it back out." };
   } finally { s.close(); }

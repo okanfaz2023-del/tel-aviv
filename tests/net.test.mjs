@@ -61,6 +61,23 @@ test("a big wipe is noticed by itself and one click returns it", async () => {
   assert.equal((await watch()).lost, 0); assert.deepEqual(await needs(), []);
 });
 
+test("small games get the warning too", async () => {
+  const look = async (before, after) => {
+    edit((g) => { for (const k of Object.keys(g)) delete g[k]; Object.assign(g, before); }); await watch(); await use("alice", "net.dismiss(" + live + ");return 1");
+    edit((g) => { for (const k of Object.keys(g)) delete g[k]; Object.assign(g, after); }); return (await watch()).lost;
+  };
+  const game = (n, more) => ({ ...Object.fromEntries(Array.from({ length: n }, (_, i) => ["Workspace/Thing" + i, b64("thing " + i)])), ...more }), city = { "Workspace/City": b64("city ".repeat(2000)) }, sky = { "Lighting/Sky": b64("sky"), "Lighting/Fog": b64("fog"), "TextChatService/Chat": b64("chat") };
+  const before = Object.keys(state().games.FUN).length ? { ...state().games.FUN } : {};
+  assert.equal(await look(game(7), {}), 7); assert.match((await needs())[0].text, /^7 things in Rush/);
+  assert.equal(await look(game(1), {}), 1); assert.match((await needs())[0].text, /^1 thing in Rush/);
+  assert.equal(await look(game(2, sky), sky), 2, "the sky every game has doesn't count as still being there");
+  assert.equal(await look(game(4, { "ServerScriptService/Shop": b64("shop") }), { "ServerScriptService/Shop": b64("shop") }), 4, "the whole map, with one script left");
+  assert.equal(await look(game(3, city), game(3)), 1, "one model that was most of the game");
+  // Ordinary building in a small game stays quiet.
+  assert.equal(await look(game(7), game(6)), 0); assert.equal(await look(game(3), game(2)), 0); assert.equal(await look(game(2, sky), game(2)), 0);
+  await look(before, before);
+});
+
 test("only the live game is ever looked at, and two at once take turns", async () => {
   edit((g, s) => { s.windows = [real]; });
   assert.match((await watch()).error, /Open that game in Roblox Studio first/);

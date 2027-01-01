@@ -4,6 +4,7 @@ import { join, isAbsolute, basename } from "node:path";
 import { stat } from "node:fs/promises";
 import { Problem, need, newId, folder, config } from "./util.mjs";
 import { secretName, secretText, maxFile } from "./safety.mjs";
+import { inside, isBuild } from "./scripts.mjs";
 
 export const isSha = (x) => /^[0-9a-f]{40}$/.test(x || "");
 const person = {
@@ -35,6 +36,7 @@ export function git(cwd, args, { env = {}, input, ok = [0], raw = false, login =
     child.stdin.end(input);
     child.on("close", (code) => {
       const text = Buffer.concat(out);
+      if (raw === "bytes" && ok.includes(code)) return resolve(text);
       if (ok.includes(code)) return resolve(raw ? { code, text: text.toString("utf8") } : text.toString("utf8").trim());
       const e = new Problem("Git could not finish (" + args.find((a) => !a.startsWith("-")) + "): " + Buffer.concat(err).toString("utf8").trim().slice(-600));
       e.code = code;
@@ -84,8 +86,16 @@ export async function mainBranch(root) {
   return m[1];
 }
 export async function fetchRef(root, ref) {
-  await git(root, ["fetch", "--quiet", "--no-tags", "--no-recurse-submodules", await hub(root), ref]);
-  return git(root, ["rev-parse", "FETCH_HEAD^{commit}"]);
+  return fetchFrom(root, await hub(root), ref);
+}
+// The window, the AIs and the person can all be asking GitHub at the same moment, in the same folder. Git keeps
+// "what was just fetched" in one shared place, so each question here gets a place of its own instead.
+export async function fetchFrom(root, from, ref) {
+  const at = "refs/tel-aviv/asked/" + newId();
+  try {
+    await git(root, ["fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", from, "+" + ref + ":" + at]);
+    return await git(root, ["rev-parse", at + "^{commit}"]);
+  } finally { await git(root, ["update-ref", "-d", at]).catch(() => {}); }
 }
 
 // Saves the folder exactly as it is now, without touching the person's branch,
@@ -166,6 +176,8 @@ export async function startOf(root, mine, main, known = []) {
   }
 }
 
+// Builds are packed, so a key in one of their scripts can't be seen without unpacking it.
+const keyInside = (data) => { const text = []; try { inside(data, text); } catch {} return secretText(data.toString("utf8")) || text.some(secretText); };
 // Checks everything that would newly appear on GitHub.
 export async function checkOutgoing(root, from, to, env) {
   const bad = [];
@@ -183,7 +195,7 @@ export async function checkOutgoing(root, from, to, env) {
     }
     const size = Number(await git(root, ["cat-file", "-s", blob], { env }));
     if (size > maxFile) bad.push(path + " (over 100 MB, which GitHub doesn't accept)");
-    else if (size < 5_000_000 && secretText((await git(root, ["cat-file", "blob", blob], { env, raw: true })).text))
+    else if (isBuild(path) ? keyInside(await git(root, ["cat-file", "blob", blob], { env, raw: "bytes" })) : size < 5_000_000 && secretText((await git(root, ["cat-file", "blob", blob], { env, raw: true })).text))
       bad.push(path + " (contains what looks like a real key or token)");
   }
   return bad;
@@ -209,6 +221,10 @@ export async function combine(root, ours, theirs, base) {
 // nothing changes, if a file was edited after the save.
 export async function moveFiles(root, from, to, head) {
   const before = await git(root, ["rev-parse", "HEAD"]);
+  // A file only this person has, like one the project ignores, isn't in any saved version. It's never written over.
+  const there = list(await git(root, ["diff", "--name-only", "--no-renames", "--diff-filter=A", "-z", from, to])).filter((f) => lstatSync(join(root, f), { throwIfNoEntry: false })?.isDirectory() === false), own = [];
+  for (const f of there) if ((await git(root, ["hash-object", "--", f]).catch(() => "")) !== (await git(root, ["rev-parse", to + ":" + f]).catch(() => "-"))) own.push(f);
+  need(!own.length, "Nothing was changed, because this would replace something that's only on this computer: " + own.slice(0, 5).join(", ") + (own.length > 5 ? " and " + (own.length - 5) + " more" : "") + ". Rename or move it first, then try again.");
   await git(root, ["update-ref", "refs/tel-aviv/backup/" + Date.now(), from]);
   try {
     await git(root, ["read-tree", from]);

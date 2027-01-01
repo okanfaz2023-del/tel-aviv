@@ -68,7 +68,7 @@ When it starts something, it takes that part so nobody else works on it, and get
 **The owner picks how it flows**, with the switch beside the project's name:
 
 - **friends ask me first:** nothing goes in until the owner clicks **add it**. This is how every project starts.
-- **friends add freely:** finished work goes straight in, for when everyone is building at once. Big deletes and rewrites still wait for the owner.
+- **friends add freely:** finished work goes straight in, for when everyone is building at once. Big deletes, rewrites and anything with a red warning still wait for the owner.
 
 ## Build a Roblox game together
 
@@ -125,7 +125,9 @@ It disconnects Claude and Codex and takes off the program and the icon. Your pro
 - **Two people, one file.** Both are warned. If the same lines changed, nothing is replaced until both versions are combined.
 - **Undo.** Any merged piece can be taken out again without losing later work.
 - **If someone wrecks the team copy,** everything pauses, nothing spreads to anyone's folder, and the owner can put it back with one click. The real project isn't affected.
-- **Big deletes and rewrites** always need the owner, even when friends add freely.
+- **Big deletes, rewrites and red warnings** always need the owner, even when friends add freely.
+- **Files that control your AI can't slip in either.** Some files tell your Claude or Codex what to do, or can run things on your PC. If a friend's work or a job brings one, you get a red warning that names it, and you can read it first.
+- **Scripts can't hide inside builds.** If a tower has scripts in it, you're told before you add it and again before it goes into the real game, and you can read them right there. Tricks often used for backdoors get a red warning. No red doesn't prove a script is safe, so read it or ask your Claude or Codex. In a live game people build straight into it, so there's no question first.
 - **Jobs are the one thing to be careful with.** A job runs on your computer with your normal tools. It isn't given your GitHub sign-in and is told to stay in its own folder, but that isn't a lock. Only click Run for people you trust.
 
 ## Good to know

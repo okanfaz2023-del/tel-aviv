@@ -8,7 +8,7 @@ import * as gh from "./github.mjs";
 import { label, stateOf, states, readJob, unpack, describe, fingerprint, setState, resultBody, shareComputer, busy, overlap } from "./jobs.mjs";
 import { git, unfinished } from "./git.mjs";
 import { getLatest } from "./work.mjs";
-import { keep, secure, settle } from "./guard.mjs";
+import { keep, secure, settle, scriptsIn } from "./guard.mjs";
 import { abilities, missing, title } from "./tools.mjs";
 import { runJob, tidy } from "./runner.mjs";
 import { popup as realPopup } from "./popup.mjs";
@@ -97,7 +97,7 @@ export class Agent {
     // With nothing unfinished here, the folder simply follows the team. With work in
     // progress it's left alone until that work is shared, so nothing moves mid-task.
     if (!files.length && (await git(root, ["rev-parse", "HEAD"])) !== main) {
-      const r = await getLatest(root).catch((e) => (e instanceof Problem ? null : log("latest", repo, e.message)));
+      const r = await getLatest(root).catch((e) => (e instanceof Problem ? void (/only on this computer/.test(e.message) && this.say(e.message)) : log("latest", repo, e.message)));
       if (r?.updated?.length) this.say("your folder just got the team's latest. " + r.updated.length + (r.updated.length === 1 ? " file" : " files") + " changed");
     }
     if (files.length)
@@ -161,6 +161,9 @@ export class Agent {
     if (!(await gh.people(item.repo)).some((p) => p.toLowerCase() === job.from.toLowerCase())) throw new Problem(job.from + " isn't on this project any more.");
     const sides = job.ai === "either" ? ["codex", "claude"] : [job.ai];
     let warned = false;
+    // The job runs in a copy of the sender's folder, so files there that control this person's AI are shown first.
+    const found = await scriptsIn(config().projects[item.repo].folder, item.repo, job.commit).catch((e) => (log("job files", e.message), { loud: true, full: "", warn: "Careful: Tel Aviv couldn't check the files that come with this job." }));
+    const risky = found?.loud ? found : null;
     for (;;) {
       const have = await abilities();
       const gaps = sides.map((ai) => ({ ai, gaps: missing(job, ai, have) }));
@@ -175,12 +178,12 @@ export class Agent {
       const answer = await this.popup({
         from: job.from + " sent you a job", title: job.title, body: job.summary,
         uses: (able.length === 1 ? "Runs on your " + title[able[0]] + ", on this computer." : able.length ? "Runs on this computer." : "") + (tools.length ? " Uses " + tools.join(", ") + "." : ""),
-        warn: able.length ? "" : "Can't run yet. Missing: " + [...new Set(gapText)].join(" "),
-        full: describe(job).replaceAll("**", ""),
+        warn: [risky?.warn, able.length ? "" : "Can't run yet. Missing: " + [...new Set(gapText)].join(" ")].filter(Boolean).join("\n"), loud: !!risky,
+        full: describe(job).replaceAll("**", "") + (risky?.full ? "\n\n\n" + risky.full : ""),
         buttons: [
-          ...(able.length === 1 ? [{ text: "Run", value: "run:" + able[0], main: true }] : able.map((ai) => ({ text: "Run with " + title[ai], value: "run:" + ai, main: true }))),
+          ...(able.length === 1 ? [{ text: "Run", value: "run:" + able[0], main: !risky }] : able.map((ai) => ({ text: "Run with " + title[ai], value: "run:" + ai, main: !risky }))),
           ...(able.length ? [] : [{ text: "Check again", value: "again", main: true }]),
-          { text: "Decline", value: "decline" },
+          { text: "Decline", value: "decline", main: !!risky },
         ],
       });
       if (answer === "again") continue;
@@ -221,8 +224,10 @@ export class Agent {
     const show = this.popup({ from: title[ai] + " is working on a job from " + job.from, title: job.title, body: "Starting", live, buttons: [{ text: "Stop", value: "stop" }] }).then((a) => a === "stop" && stop());
     const result = await runJob(item.repo, job, ai, { progress, stopped });
     progress("#done");
-    record(job.id, { state: result.state });
+    // Kept until the sender has it, in case the internet or this computer goes off first.
+    record(job.id, { state: result.state, unsent: result });
     await this.report(item, result);
+    record(job.id, { unsent: undefined });
     if (result.state === "ready") await tidy(item.repo, job);
     await show;
     this.running = false;
@@ -243,6 +248,8 @@ export class Agent {
   // If the computer was shut down during a job, say so instead of leaving it "running".
   async recover() {
     for (const [id, x] of Object.entries(ledger()))
+      if (x.unsent) await this.report({ repo: x.repo, number: x.number, key: id }, x.unsent).then(() => record(id, { unsent: undefined }), (e) => log("recover", e.message));
+      else
       if (x.state === "running") {
         record(id, { state: "failed" });
         await this.report({ repo: x.repo, number: x.number, key: id }, { state: "failed", summary: x.to + "'s computer or Tel Aviv was closed while this was running. Send it again to restart it.", missing: [], differences: [], problems: [], files: [], fingerprint: x.fingerprint }).catch((e) => log("recover", e.message));

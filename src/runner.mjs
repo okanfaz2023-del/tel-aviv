@@ -4,7 +4,7 @@ import { existsSync, writeFileSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { join } from "node:path";
 import { folder, place, need, Problem, log, config, wait } from "./util.mjs";
-import { git, repoUrl, snapshot, checkOutgoing, pushNew, changed } from "./git.mjs";
+import { git, fetchFrom, repoUrl, snapshot, checkOutgoing, pushNew, changed } from "./git.mjs";
 import { program, openApps, run as runProgram, title } from "./tools.mjs";
 import { describe, fingerprint } from "./jobs.mjs";
 import { usesStudio, openCopy, saveParts, leftBehind, closeCopy, copyFile, waitForLive } from "./studio.mjs";
@@ -59,8 +59,7 @@ async function prepare(repo, job) {
   const store = place("repos", repo.replace("/", "__"));
   folder("repos");
   if (!existsSync(join(store, ".git"))) await git(folder(), ["clone", "--quiet", "--no-checkout", "--no-recurse-submodules", repoUrl(repo), store]);
-  await git(store, ["fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "origin", "refs/heads/tel-aviv/job-" + job.id + "/start"]);
-  need((await git(store, ["rev-parse", "FETCH_HEAD^{commit}"])) === job.commit, "The project files for this job changed after it was sent. Ask for it to be sent again.");
+  need((await fetchFrom(store, "origin", "refs/heads/tel-aviv/job-" + job.id + "/start")) === job.commit, "The project files for this job changed after it was sent. Ask for it to be sent again.");
   const work = join(folder("jobs", job.id), "work");
   need(!existsSync(work), "This job already has a folder on this computer, so it won't be run twice.");
   await git(store, ["worktree", "add", "--quiet", "--detach", work, job.commit]);
@@ -191,7 +190,16 @@ export async function runJob(repo, job, ai, { progress, stopped }) {
     if (files.length) {
       const bad = await checkOutgoing(spot.work, job.commit, shot.commit, env);
       if (bad.length) return report("failed", "The job finished, but its files weren't sent because of: " + bad.join("; ") + ". They are still on " + job.to + "'s computer.", { ...more, files: [] });
-      await pushNew(spot.work, shot.commit, "tel-aviv/job-" + job.id + "/result", env);
+      const to = "tel-aviv/job-" + job.id + "/result";
+      // The work is done by now, so a moment without internet must not waste it.
+      for (let tries = 0; ; tries++)
+        try { await pushNew(spot.work, shot.commit, to, env); break; } catch (e) {
+          if ((await git(spot.store, ["ls-remote", "origin", "refs/heads/" + to]).catch(() => "")).startsWith(shot.commit)) break;
+          log("send", job.id, e.message);
+          if (tries >= 20 || stop) return report("failed", "The job finished, but the result couldn't be sent. It's still on " + job.to + "'s computer, in " + spot.work + ".", { ...more, files: [] });
+          progress("Done. Waiting for the internet to send it back");
+          await wait(process.env.TEL_AVIV_TEST_API ? 300 : 15000);
+        }
       more.commit = shot.commit;
     }
     // "Done" with something missing is not done.
