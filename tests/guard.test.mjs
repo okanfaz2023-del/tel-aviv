@@ -24,7 +24,7 @@ test("a friend's work waits for the owner's click", async () => {
   assert.match(s.note, /once alice, who owns it, clicks add it/);
   assert.equal(main(), before, "the project didn't change");
   const [n] = await wants("approve");
-  assert.deepEqual([n.text, n.detail, n.deletes], ["Jake wants to add: Town map", "adds 1 file. Nothing goes in until you say so.", 0]);
+  assert.deepEqual([n.text, n.detail, n.deletes], ["Jake wants to add: Town map", "adds 1 file. Nothing goes in until you click add it.", 0]);
   assert.equal((await look("jake99")).jobs.find((j) => j.state === "approval").to, "Alice");
   assert.match((await click("jake99", n)).error, /Only the project's owner/);
   assert.match((await click("alice", { ...n, state: "a".repeat(40) })).error, /changed after you looked/);

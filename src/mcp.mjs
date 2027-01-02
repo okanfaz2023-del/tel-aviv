@@ -50,7 +50,7 @@ export const tools = [
     if (!process.env.TEL_AVIV_TEST_API && !(await isOn())) openTeam();
     return hasStudio() ? { ...r, roblox: await studio.whereTo(a.folder) } : r;
   }),
-  tool("release", "Finish a claim so others can work there.", { folder: dir, number: num("The claim's number.") }, ["folder", "number"], (a) => jobs.release(a.folder, a.number)),
+  tool("release", "Give up a claim. For finished work, share_work ends it.", { folder: dir, number: num("The claim's number.") }, ["folder", "number"], (a) => work.finish(a.folder, a.number)),
   tool("send_job", "Send part of the work to a teammate's Claude or Codex. It runs on their computer and account after they click Run once. Includes the user's unfinished files. Checks first that their computer has the tools.", {
     folder: dir, to: str("Who should run it: their name or GitHub name."),
     ai: { type: "string", enum: ["codex", "claude", "either"], description: "Which app runs it. Use either if the user didn't say." },
@@ -69,7 +69,7 @@ export const tools = [
   tool("wait_for_job", "Call right after send_job. Waits without using any usage until a job is finished or needs something, and gives its result like get_result.", { folder: dir, jobs: { type: "array", items: { type: "integer" }, description: "Every job you still wait for." } }, ["folder", "jobs"], (a, c) => work.waitForJob(a.folder, a.jobs, c)),
   tool("use_result", "Put a finished job's files into the user's project, combined with their own work. Changes nothing if they clash.", { folder: dir, job: num("The job's number.") }, ["folder", "job"], (a) => work.useResult(a.folder, a.job)),
   tool("cancel_job", "Cancel a job the user sent, if it hasn't started.", { folder: dir, job: num("The job's number.") }, ["folder", "job"], async (a) => (await jobs.cancel(a.folder, a.job), { cancelled: true })),
-  tool("share_work", "Send the user's finished work to the project, on its own branch, checked against the latest version.", { folder: dir, title: str("Short title."), summary: str("What changed, in plain words."), add_to_main: { type: "boolean", description: "Leave out normally. False only if the user wants it kept out of the project for now." }, leave_out: strs("Files to leave out.") }, ["folder", "title"], async (a) => {
+  tool("share_work", "Send the user's finished work to the project, on its own branch, checked against the latest version.", { folder: dir, title: str("Short title."), summary: str("What it does, in plain words. The owner decides by this."), add_to_main: { type: "boolean", description: "Leave out normally. False only if the user wants it kept out of the project for now." }, leave_out: strs("Files to leave out.") }, ["folder", "title"], async (a) => {
     const r = await work.shareWork(a.folder, a), { root, repo } = await project(a.folder), left = hasStudio() ? await studio.leftBehind(root, repo) : [];
     return left.length ? { ...r, only_in_studio: left, tell_the_user: "These are in the Studio copy but not in the project, so the team doesn't have them. Save them with studio_save and share again if they belong in it." } : r;
   }),

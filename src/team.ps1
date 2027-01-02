@@ -61,7 +61,7 @@ $x = @'
       <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" Focusable="False"><StackPanel Name="Feed" Margin="18,16,14,16"/></ScrollViewer>
     </Grid>
     <Border Grid.Row="3" BorderBrush="LINE" BorderThickness="0,1,0,0" Padding="18,9">
-      <DockPanel><Button Name="Update" DockPanel.Dock="Right" Margin="16,0,0,0" Padding="10,3" Background="PURPLE" Foreground="BG" Visibility="Collapsed"/><TextBlock Name="Status" VerticalAlignment="Center" Foreground="DIM" TextTrimming="CharacterEllipsis"/></DockPanel>
+      <DockPanel><Button Name="Update" DockPanel.Dock="Right" Margin="16,0,0,0" Padding="10,3" Background="PURPLE" Foreground="BG" Visibility="Collapsed"/><Button Name="Step" DockPanel.Dock="Right" Margin="16,0,0,0" Padding="10,3" Visibility="Collapsed"/><TextBlock Name="Status" VerticalAlignment="Center" Foreground="DIM" TextTrimming="CharacterEllipsis"/></DockPanel>
     </Border>
   </Grid>
   </Border>
@@ -69,7 +69,7 @@ $x = @'
 '@
 foreach ($k in 'bg', 'panel', 'line', 'text', 'soft', 'dim', 'purple') { $x = $x -creplace ('"' + $k.ToUpper() + '"'), ('"' + $ink[$k] + '"') }
 $w = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader ([xml]$x)))
-$ui = @{}; foreach ($n in 'Word1', 'Word2', 'Cursor', 'Close', 'Mini', 'Live', 'Project', 'NeedBox', 'Needs', 'Left', 'Feed', 'Status', 'Rules', 'Game', 'Update', 'TabBar', 'Tabs') { $ui[$n] = $w.FindName($n) }
+$ui = @{}; foreach ($n in 'Word1', 'Word2', 'Cursor', 'Close', 'Mini', 'Live', 'Project', 'NeedBox', 'Needs', 'Left', 'Feed', 'Status', 'Rules', 'Game', 'Update', 'Step', 'TabBar', 'Tabs') { $ui[$n] = $w.FindName($n) }
 $word = 'M0 0H8V2H5V9H3V2H0ZM9 0H16V2H11V3.5H15V5.5H11V7H16V9H9ZM17.5 0H19.5V7H24V9H17.5ZM28 9V2H29V1H30V0H34V1H35V2H36V9H34V6H30V9ZM30 4H34V2H30ZM37 0H39V5H40V7H42V5H43V0H45V5H44V7H43V8H42V9H40V8H39V7H38V5H37ZM46 0H52V2H50V7H52V9H46V7H48V2H46ZM53 0H55V5H56V7H58V5H59V0H61V5H60V7H59V8H58V9H56V8H55V7H54V5H53Z'
 $ui.Word1.Data = [Windows.Media.Geometry]::Parse($word); $ui.Word2.Data = $ui.Word1.Data
 $ico = Join-Path $PSScriptRoot 'star.ico'; if (Test-Path $ico) { $w.Icon = [Windows.Media.Imaging.BitmapFrame]::Create([Uri]$ico, 'None', 'OnLoad') }
@@ -98,11 +98,11 @@ function Show-Needs {
   $ui.Needs.Children.Add((Head 'needs you' '0,0,0,2')) | Out-Null
   foreach ($n in $list) {
     $row = New-Object Windows.Controls.DockPanel; $row.Margin = '0,8,0,0'
-    $go = New-Object Windows.Controls.StackPanel; $go.Orientation = 'Horizontal'; $go.Margin = '16,0,0,0'; [Windows.Controls.DockPanel]::SetDock($go, 'Right')
+    $go = New-Object Windows.Controls.StackPanel; $go.Orientation = 'Horizontal'; $go.Margin = if ($n.about) { '0,10,0,0' } else { '16,0,0,0' }; [Windows.Controls.DockPanel]::SetDock($go, $(if ($n.about) { 'Bottom' } else { 'Right' }))
     if ($n.kind -eq 'job') { $go.Children.Add((Small 'look at it' @{ type = 'show' } $true)) | Out-Null }
     elseif ($n.kind -eq 'approve' -or $n.kind -eq 'outside' -or $n.kind -eq 'lost') {
       if ($n.commit) { $go.Children.Add((Small 'see files' @{ type = 'open'; commit = $n.commit; ref = $n.ref; path = '' })) | Out-Null }
-      if ($n.say) { $c = Small 'copy' $n.say; $c.ToolTip = 'Copies the words to paste to your Claude or Codex, so it checks this for you'; $c.Add_Click({ param($s, $e) try { Copy-Words $s.Tag; $s.Content.Text = 'copied' } catch { $s.Content.Text = 'try again' } }); $go.Children.Add($c) | Out-Null }
+      if ($n.say) { $c = Small 'have my AI check it' $n.say; $c.ToolTip = 'Copies a message. Paste it to your Claude or Codex and it checks this for you'; $c.Add_Click({ param($s, $e) try { Copy-Words $s.Tag; $s.Content.Text = 'copied. paste it to your AI' } catch { $s.Content.Text = 'try again' } }); $go.Children.Add($c) | Out-Null }
       if ($n.kind -eq 'approve') { $go.Children.Add((Small 'say no' @{ type = 'answer'; key = $n.key; state = $n.state; yes = $false })) | Out-Null }
       else { $go.Children.Add((Small 'leave it' @{ type = 'hide'; key = $n.key })) | Out-Null }
       $yes = @{ type = 'answer'; key = $n.key; state = $n.state; yes = $true }
@@ -116,16 +116,16 @@ function Show-Needs {
     }
     else {
       if ($n.commit) { $go.Children.Add((Small 'see files' @{ type = 'open'; commit = $n.commit; ref = $n.ref; path = '' })) | Out-Null }
-      if ($n.say) { $c = Small 'copy' $n.say $true; $c.ToolTip = 'Copies the words to paste to your Claude or Codex'
-      $c.Add_Click({ param($s, $e) try { Copy-Words $s.Tag; $s.Content.Text = 'copied' } catch { $s.Content.Text = 'try again' } }); $go.Children.Add($c) | Out-Null }
+      if ($n.say) { $c = Small $(if ($n.kind -eq 'done') { 'have my AI bring it in' } else { 'have my AI fix it' }) $n.say $true; $c.ToolTip = 'Copies a message. Paste it to your Claude or Codex and it does this for you'
+      $c.Add_Click({ param($s, $e) try { Copy-Words $s.Tag; $s.Content.Text = 'copied. paste it to your AI' } catch { $s.Content.Text = 'try again' } }); $go.Children.Add($c) | Out-Null }
       $go.Children.Add((Small 'hide' @{ type = 'hide'; key = $n.key })) | Out-Null
     }
     $row.Children.Add($go) | Out-Null
     $t = New-Object Windows.Controls.StackPanel; $tone = if ($n.kind -eq 'problem' -or $n.kind -eq 'outside' -or $n.kind -eq 'lost') { 'red' } else { 'text' }
     $t.Children.Add((Line @(@($n.text, $tone, $true), @(('  ' + (Ago $n.at)), 'dim')))) | Out-Null
+    if ($n.about) { $t.Children.Add((Line @(@("$($n.who) says: ", 'dim'), @([string]$n.about, 'text')))) | Out-Null }
     if ($n.detail) { $d = [string]$n.detail; if ($d.Length -gt 180) { $d = $d.Substring(0, 177) + '...' }; $t.Children.Add((Line @(, @($d, $(if ($n.state -eq 'setup' -or $n.deletes) { 'amber' } else { 'soft' }))))) | Out-Null }
     if ($n.warn) { $t.Children.Add((Line @(, @([string]$n.warn, $(if ($n.loud) { 'red' } else { 'amber' }))))) | Out-Null }
-    if ($n.say) { $t.Children.Add((Line @(@($(if ($n.kind -eq 'approve') { 'not sure? ask your Claude or Codex: ' } else { 'tell your Claude or Codex: ' }), 'dim'), @($n.say, 'soft')))) | Out-Null }
     $row.Children.Add($t) | Out-Null; $ui.Needs.Children.Add($row) | Out-Null
   }
 }
@@ -159,6 +159,7 @@ function Show-Rules {
   $g.ToolTip = if ($r.live -and $r.mine) { "Everyone builds in $($r.live.name) at the same time. Click to go back to own copies." } elseif ($r.live) { "Everyone builds in $($r.live.name) at the same time. Open it in Roblox Studio." } else { 'Everyone builds in their own copy, and nobody touches your real game. To build live together instead, open a game made for that in Studio, then click.' }
 }
 $ui.Game.Add_Click({ if ($script:state -and $script:state.rules.mine) { Tell @{ type = 'live'; repo = $script:state.repo; live = -not $script:state.rules.live } } })
+$ui.Step.Add_Click({ param($s, $e) Tell @{ type = 'step'; repo = $script:state.repo; on = [bool]$s.Tag } })
 $ui.Rules.Add_Click({
   if (-not $script:state) { return }
   $repo = $script:state.repo
@@ -272,6 +273,9 @@ function Update {
   $ui.Live.Foreground = if ($d.problem) { $brush.amber } elseif ($d.data -or $d.empty) { $brush.green } else { $brush.dim }
   $script:line = if ($d.problem) { [string]$d.problem } elseif ($d.status) { [string]$d.status } else { 'updates by itself' }
   Show-Rules
+  $on = $d.data.step
+  $ui.Step.Visibility = if ($on -is [bool]) { 'Visible' } else { 'Collapsed' }
+  if ($on -is [bool]) { $ui.Step.Content = if ($on) { 'my work: sent by itself' } else { 'my work: sent when I say' }; $ui.Step.Tag = -not $on; $ui.Step.ToolTip = if ($on) { 'What you finish goes to the team by itself, and work you let in lands in your folder. Click to switch it off.' } else { 'Click to send what you finish to the team by itself, and get work you let in straight in your folder.' } }
   $ui.Update.Visibility = if ($d.update) { 'Visible' } else { 'Collapsed' }
   if ($d.update) { $ui.Update.Content = 'new version ready. update'; $ui.Update.Tag = $d.update.commit; $ui.Update.ToolTip = "What's new:`n" + (@($d.update.news) -join "`n") }
   if ($d.note -and $d.note.id -ne $script:note) {

@@ -81,7 +81,8 @@ test("work saved by the AI's own git steps doesn't get anyone stuck", async () =
   const shown = await agent("jake99", []);
   assert.deepEqual(shown, []);
   assert.deepEqual((await look("alice")).people.find((p) => p.login === "jake99").changing, ["src/ai.lua"], "only his own work counts as his");
-  assert.ok((await ask("jake99", "get_latest")).updated.includes("src/other.lua"));
+  // It came by itself, without him asking, or it comes now.
+  await ask("jake99", "get_latest"); assert.equal(get("jake99", "src/other.lua"), "other\n");
   assert.equal(get("jake99", "src/ai.lua"), "saved by the AI\n");
   assert.equal((await share("jake99", "AI work")).added_to_main, true);
 });

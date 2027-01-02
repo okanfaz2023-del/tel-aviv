@@ -5,6 +5,8 @@ import * as gh from "./github.mjs";
 import { label, unpack, stateOf, states, readComputers, overlap } from "./jobs.mjs";
 import { rules, outside, scriptsIn } from "./guard.mjs";
 import { hasStudio } from "./studio.mjs";
+import { mainFolder } from "./git.mjs";
+import { held, inStep } from "./step.mjs";
 import { warning } from "./net.mjs";
 import { line } from "./scripts.mjs";
 
@@ -102,6 +104,13 @@ export async function teamData(repo) {
     add(at, c.login, (!c.last?.at ? "has unfinished work in " : recent(at, 15) ? "is changing " : "was changing ") + spots.slice(0, 2).map((p) => p.at + " (" + p.what + ")").join(" and ") + (spots.length > 2 ? ", and " + spots.slice(2).reduce((n, p) => n + p.n, 0) + " more" : ""));
   }
 
+  // What couldn't flow by itself. Everything else does, without anyone asking for it.
+  const wait = held(repo), some = (files) => files.slice(0, 4).join(", ") + (files.length > 4 ? " and " + (files.length - 4) + " more" : ""), step = rule.mine && (await mainFolder(repo).catch(() => null)) ? inStep(repo) : null;
+  const stuck = (what, state, text, detail, say) => hidden[repo + "+" + what] !== state && needs.push({ key: repo + "+" + what, kind: "problem", state, at: new Date().toISOString(), text, detail, say });
+  if (wait.clash && mine.length) stuck("clash", wait.clash.version, "You and the team changed the same lines", some(wait.clash.files) + ". Nothing was replaced. Your Claude or Codex puts the two together when it shares your work.", "Get the team's latest version and combine it with my work, so both are kept.");
+  if (step && wait.give) stuck("give", wait.give.id, "Your latest didn't go to the team by itself", wait.give.why + ".", "Share my latest finished version with the team through Tel Aviv. It didn't go by itself: " + wait.give.why + ".");
+  if (step && wait.take) stuck("take", wait.take.files.join("|"), "Work you let in is waiting for your folder", some(wait.take.files) + (wait.take.both ? ". You have finished work of your own there that isn't on GitHub yet." : ". You're still changing that, so nothing was touched."), "Save my work in the main folder, then get the latest from GitHub and combine it with mine, so both are kept.");
+
   const owners = rule.owners.map(nick).join(" or ");
   for (const p of pulls) {
     const all = await once("pull" + p.number + p.head.sha, () => gh.pullFiles(repo, p.number)), files = all.filter((f) => f.status !== "removed").map((f) => f.filename);
@@ -110,7 +119,7 @@ export async function teamData(repo) {
     if (open && ours && p.user.login !== me && rule.mine) {
       const n = (s) => all.filter(s).length, gone = n((f) => f.status === "removed"), fresh = n((f) => f.status === "added"), parts = [fresh && "adds " + count(fresh, "file"), all.length - gone - fresh && "changes " + count(all.length - gone - fresh, "file"), gone && "deletes " + count(gone, "file")].filter(Boolean);
       const found = await once("scripts" + p.head.sha, () => scriptsIn(config().projects[repo].folder, repo, p.head.sha)).catch((e) => (log("scripts", e.message), { warn: "Careful: Tel Aviv couldn't check this for hidden scripts yet.", loud: true, full: "" }));
-      needs.push({ ...base, ...found, kind: "approve", state: p.head.sha, number: p.number, title: p.title, who: nick(p.user.login), deletes: gone, text: nick(p.user.login) + " wants to add: " + p.title, detail: parts.join(", ") + ". Nothing goes in until you say so.", say: "Check " + nick(p.user.login) + "'s work \"" + p.title + "\" on branch " + p.head.ref + " before I let it in. Tell me in plain words what it does and if it breaks anything. Don't add it yourself." });
+      needs.push({ ...base, ...found, kind: "approve", state: p.head.sha, number: p.number, title: p.title, who: nick(p.user.login), deletes: gone, text: nick(p.user.login) + " wants to add: " + p.title, about: line(String(p.body || "").replace(/<!--[\s\S]*?-->/g, " "), 400), detail: parts.join(", ") + ". Nothing goes in until you click add it.", say: "Check " + nick(p.user.login) + "'s work \"" + p.title + "\" on branch " + p.head.ref + " before I let it in. Tell me in plain words what it does and if it breaks anything. Don't add it yourself." });
     } else if (open && ours && p.user.login === me && !rule.mine && !rule.automatic) active.push({ number: p.number, title: p.title, state: "approval", to: owners, where: "", mine: false, missing: "", now: "", at: p.created_at });
     else if (open && ours && p.user.login === me && hidden[key] !== "shared")
       needs.push({ ...base, kind: "done", state: "shared", text: "You shared " + p.title + ", but it isn't in the project yet", detail: "", say: "Add my shared work " + p.title + " to the project." });
@@ -146,5 +155,5 @@ export async function teamData(repo) {
   const safe = readJson(place("safe.json"), {})[repo] || null;
   if (rule.mine && safe?.state === "held" && safe.why && !/^waiting/.test(safe.why)) needs.push({ key: repo + "*", kind: "problem", state: "held", at: safe.at, text: "Your real project isn't getting new work", detail: "It's safe, but " + safe.why + ".", say: "My real project isn't getting new work from the Tel Aviv team copy because " + safe.why + ". Help me fix it." });
   if (rule.mine && safe?.state === "open") needs.push({ key: repo + "*", kind: "problem", state: "open", at: safe.at, text: safe.why + " can change your real project directly", detail: "So it isn't protected right now. Remove them from the real project on GitHub. They keep the team copy.", say: "Show me how to remove " + safe.why + " from my real project on GitHub. They should only have the team copy." });
-  return { repo, me, safe, rules: { ...rule, owners, roblox: hasStudio() }, people, needs, jobs: active, feed: feed.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 80), projects: Object.keys(config().projects || {}) };
+  return { repo, me, safe, step: step === null ? null : step === undefined ? "ask" : step, rules: { ...rule, owners, roblox: hasStudio() }, people, needs, jobs: active, feed: feed.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 80), projects: Object.keys(config().projects || {}) };
 }

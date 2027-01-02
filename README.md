@@ -70,6 +70,10 @@ When it starts something, it takes that part so nobody else works on it, and get
 - **friends ask me first:** nothing goes in until the owner clicks **add it**. This is how every project starts.
 - **friends add freely:** finished work goes straight in, for when everyone is building at once. Big deletes, rewrites and anything with a red warning still wait for the owner.
 
+**Nobody has to ask for the latest version.** Everyone's folder gets the team's latest by itself, also while they're in the middle of something: their own work is kept and the new parts are added to it. If two people changed the same lines, nothing is replaced and it's their Claude or Codex that puts the two together.
+
+If you own the project and work in your main folder, Tel Aviv asks once if it should keep that in step too. Then what you finish and save to GitHub goes to the team by itself, and work you let in lands in your folder by itself. It never touches a file you're still changing. It doesn't send anything that deletes a lot of files or has a key in it. The button at the bottom right of the window switches it on and off. Parts you build in Roblox Studio still have to be saved to the project first.
+
 ## Build a Roblox game together
 
 Everyone gets **their own copy of the game** in Roblox Studio, so nobody steps on anyone. Scripts and things built in Studio both travel through the project, so they're claimed, shared, approved and undone the same way.

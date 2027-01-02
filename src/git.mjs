@@ -153,8 +153,9 @@ export const newest = (root, files) =>
 // An owner often works in the folder of their real project, while the team copy is a folder next to it.
 // This finds what they're changing there, so the team sees them working like everyone else. It only
 // reads. The team gets the names of the files and the titles of finished work, never what's in them.
-export async function ownWork(repo, main) {
-  const real = Object.entries(config().vault || {}).find(([, t]) => t === repo)?.[0], team = config().projects?.[repo]?.folder;
+export const realOf = (repo) => Object.entries(config().vault || {}).find(([, t]) => t === repo)?.[0];
+export async function mainFolder(repo) {
+  const real = realOf(repo), team = config().projects?.[repo]?.folder;
   if (!real || !team || (await originOf(team)) === real) return null;
   const near = dirname(team), seen = [];
   for (const d of readdirSync(near, { withFileTypes: true })) {
@@ -164,10 +165,13 @@ export async function ownWork(repo, main) {
       if (repoName(url?.replaceAll("\\\\", "\\")) === real) seen.push({ root: join(near, d.name), at: lstatSync(join(near, d.name, ".git", "index")).mtimeMs });
     } catch {}
   }
-  const root = seen.sort((a, b) => b.at - a.at)[0]?.root;
+  return seen.sort((a, b) => b.at - a.at)[0]?.root || null;
+}
+export const working = async (root) => list((await git(root, ["--no-optional-locks", "status", "--porcelain", "--no-renames", "-uall", "-z"], { raw: true })).text).map((x) => x.slice(3)).sort();
+export async function ownWork(repo, main) {
+  const root = await mainFolder(repo), team = config().projects?.[repo]?.folder;
   if (!root) return null;
-  const now = await git(root, ["--no-optional-locks", "status", "--porcelain", "--no-renames", "-uall", "-z"], { raw: true });
-  const files = list(now.text).map((x) => x.slice(3)).sort().slice(0, 200);
+  const files = (await working(root)).slice(0, 200);
   // Finished work goes straight into the real project, so it's listed by its title. Only their own.
   const who = await git(root, ["config", "user.email"]).catch(() => "");
   const log = who ? await git(root, ["log", "HEAD", "--no-merges", "--since=24.hours", "-n", "10", "--fixed-strings", "--author=<" + who + ">", "--format=%cI %s"]).catch(() => "") : "";
@@ -258,13 +262,17 @@ export async function combine(root, ours, theirs, base) {
   return r.code === 0 ? { tree, clashes: [] } : { tree: null, clashes: [...new Set(files)] };
 }
 
+// A file only this person has, like one the project ignores, isn't in any saved version. It's never written over.
+export async function inTheWay(root, from, to) {
+  const there = list(await git(root, ["diff", "--name-only", "--no-renames", "--diff-filter=A", "-z", from, to])).filter((f) => lstatSync(join(root, f), { throwIfNoEntry: false })?.isDirectory() === false), own = [];
+  for (const f of there) if ((await git(root, ["hash-object", "--", f]).catch(() => "")) !== (await git(root, ["rev-parse", to + ":" + f]).catch(() => "-"))) own.push(f);
+  return own;
+}
 // Moves the working files from one saved version to another. Git refuses, and
 // nothing changes, if a file was edited after the save.
 export async function moveFiles(root, from, to, head) {
   const before = await git(root, ["rev-parse", "HEAD"]);
-  // A file only this person has, like one the project ignores, isn't in any saved version. It's never written over.
-  const there = list(await git(root, ["diff", "--name-only", "--no-renames", "--diff-filter=A", "-z", from, to])).filter((f) => lstatSync(join(root, f), { throwIfNoEntry: false })?.isDirectory() === false), own = [];
-  for (const f of there) if ((await git(root, ["hash-object", "--", f]).catch(() => "")) !== (await git(root, ["rev-parse", to + ":" + f]).catch(() => "-"))) own.push(f);
+  const own = await inTheWay(root, from, to);
   need(!own.length, "Nothing was changed, because this would replace something that's only on this computer: " + own.slice(0, 5).join(", ") + (own.length > 5 ? " and " + (own.length - 5) + " more" : "") + ". Rename or move it first, then try again.");
   await git(root, ["update-ref", "refs/tel-aviv/backup/" + Date.now(), from]);
   try {

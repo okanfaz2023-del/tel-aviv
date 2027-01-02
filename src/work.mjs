@@ -4,7 +4,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import { homedir } from "node:os";
 import { need, newId, saveProject, folder, readJson, writeJson, place, Problem, wait } from "./util.mjs";
 import * as gh from "./github.mjs";
-import { git, project, repoName, repoUrl, mainBranch, fetchRef, snapshot, checkOutgoing, pushNew, combine, moveFiles, changed, keepMine, remember, startOf } from "./git.mjs";
+import { git, project, repoName, repoUrl, mainBranch, fetchRef, snapshot, checkOutgoing, pushNew, combine, moveFiles, changed, keepMine, remember, startOf, unfinished } from "./git.mjs";
 import { busy, claim, release, look, overlap, called, readComputers, stateOf, states, unpack, label, setState, shareComputer } from "./jobs.mjs";
 import { abilities } from "./tools.mjs";
 import { putIn, putBack, calm, isTeam } from "./guard.mjs";
@@ -217,6 +217,21 @@ export async function undoWork(path, { title }) {
   if (!r.added) return { undone: false, note: r.waiting ? "The undo is ready, and goes in once " + r.waiting + " clicks add it." : "GitHub didn't allow it: " + r.refused };
   const latest = await getLatest(path).catch((e) => ({ note: e.message }));
   return { undone: p.title, by: p.user.login, files, note: latest.note || latest.message, clash: latest.clash ? latest : undefined };
+}
+
+// Giving up a part. Finished work that was never shared is easy to forget here, so it's named.
+export async function finish(path, number) {
+  const row = await release(path, number), { root, repo } = await project(path), me = await gh.me();
+  const main = await fetchRef(root, "refs/heads/" + (await mainBranch(root)));
+  let files = (await unfinished(root, main)).filter((f) => overlap([f], row.areas, true).length);
+  for (const p of files.length ? await gh.recent(repo, "pulls", "state=open&sort=updated&direction=desc") : []) {
+    if (p.merged_at || p.state === "closed" || p.user.login !== me || !p.head.ref.startsWith("tel-aviv/")) continue;
+    const sent = await fetchRef(root, "refs/heads/" + p.head.ref), same = async (f) => (await git(root, ["hash-object", "--", f]).catch(() => "gone")) === (await git(root, ["rev-parse", "-q", "--verify", sent + ":" + f]).catch(() => "gone"));
+    const left = [];
+    for (const f of files) if (!(await same(f))) left.push(f);
+    files = left;
+  }
+  return files.length ? { ...row, not_shared: files.slice(0, 50), next: "These are still only on this computer. If this work is finished and you've checked it works, call share_work now, without asking. If it isn't finished, tell the user that nobody else has it yet." } : row;
 }
 
 export async function getLatest(path, { combined = [], version } = {}) {

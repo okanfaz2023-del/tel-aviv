@@ -18,12 +18,15 @@ test("finished work merges by itself and reaches everyone's folder", async () =>
   assert.equal(get("jake99", "shop/menu.lua"), "menu\n", "nobody had to ask for it");
 });
 
-test("nothing moves in a folder with work in progress", async () => {
+test("nothing moves while a file is being written, and then it comes by itself", async () => {
   put("jake99", "maps/town.lua", "half done\n");
   put("alice", "shop/prices.lua", "prices\n");
   await share("alice", "Prices");
-  await agent("jake99", []);
+  const typing = setInterval(() => put("jake99", "maps/town.lua", "half done\n"), 100);
+  await agent("jake99", []); clearInterval(typing);
   assert.ok(!existsSync(path("jake99", "shop/prices.lua")));
+  await new Promise((r) => setTimeout(r, 1200)); await agent("jake99", []);
+  assert.equal(get("jake99", "shop/prices.lua"), "prices\n"); assert.equal(get("jake99", "maps/town.lua"), "half done\n");
   assert.equal((await share("jake99", "Town")).added_to_main, true);
   assert.equal(get("jake99", "shop/prices.lua"), "prices\n", "sharing brings it in");
   await agent("alice", []);

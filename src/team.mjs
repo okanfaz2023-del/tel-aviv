@@ -13,6 +13,7 @@ import { teamData } from "./team-data.mjs";
 import { decide, putBack, setRules, setLive, settle } from "./guard.mjs";
 import { goLive, hasStudio } from "./studio.mjs";
 import { watch, putBack as bringBack, dismiss } from "./net.mjs";
+import { setStep } from "./step.mjs";
 import { Agent, listen } from "./agent.mjs";
 import { closePopups } from "./popup.mjs";
 import { newer, update } from "./update.mjs";
@@ -93,9 +94,20 @@ async function main() {
       if (asking.has(id)) return;
       asking.add(id);
       agent.popup({
-        from: (ok ? n.who + " finished something" : n.kind === "lost" ? "something big was deleted" : "someone went around you") + (repos().length > 1 ? " in " + repo.split("/")[1] : ""), title: ok ? n.title : n.text, body: n.detail, warn: [n.warn, n.deletes && "This deletes files. Make sure you expect that."].filter(Boolean).join("\n"), loud: n.loud, full: n.full, read: "Read what's inside",
+        from: (ok ? n.who + " finished something" : n.kind === "lost" ? "something big was deleted" : "someone went around you") + (repos().length > 1 ? " in " + repo.split("/")[1] : ""), title: ok ? n.title : n.text, body: (n.about ? n.who + " says: " + n.about + "\n\n" : "") + n.detail, warn: [n.warn, n.deletes && "This deletes files. Make sure you expect that."].filter(Boolean).join("\n"), loud: n.loud, full: n.full, read: "Read what's inside",
         buttons: ok ? [add, { text: "Say no", value: "no", main: n.loud }, { text: "Later", value: "later" }] : [{ text: "Put it back", value: "yes", main: true }, { text: "Leave it", value: "later" }],
       }).then((a) => (asking.delete(id), ["yes", "no"].includes(a) && answer(repo, n, a === "yes").then(read)));
+  };
+  // Asked once for each project. Closing the question counts as not answered.
+  const offered = new Set();
+  const offer = (repo, now) => {
+    if (now.step !== "ask" || offered.has(repo) || closed) return;
+    offered.add(repo);
+    agent.popup({
+      from: repo.split("/")[1], title: "Keep everyone up to date by itself?",
+      body: "What you finish goes to your team's copy by itself. Work you let in lands in your own folder by itself." + (now.rules.automatic ? "" : " You still OK everything your friends add.") + "\n\nOnly what you've saved to GitHub is sent, never anything half done. Your team can see everything you send. It doesn't use your Claude or Codex.",
+      buttons: [{ text: "Yes, by itself", value: "yes", main: true }, { text: "No, when I say", value: "no" }],
+    }).then((a) => ["yes", "no"].includes(a) && (setStep(repo, a === "yes"), (status = a === "yes" ? "everyone stays up to date by itself now" : "your work goes to the team when you say so"), read()));
   };
   let reading = null;
   const read = () => (reading ||= (async () => {
@@ -111,6 +123,7 @@ async function main() {
       seen.set(repo, { data: now, at: Date.now() });
       if (repo === current()) [data, problem] = [now, ""];
       announce(repo, now.needs);
+      offer(repo, now);
     } catch (e) {
       if (repo === current()) problem = e instanceof Problem ? e.message : "Something went wrong while updating.";
       if (!(e instanceof Problem)) log("team", e.stack);
@@ -129,6 +142,7 @@ async function main() {
         const now = await teamData(repo);
         seen.set(repo, { data: now, at: Date.now() });
         announce(repo, now.needs);
+        offer(repo, now);
         draw();
       } catch (e) {
         if (!(e instanceof Problem)) log("team", repo, e.stack);
@@ -195,6 +209,11 @@ async function main() {
       } else if (m.type === "rules" && m.repo === repo) {
         await setRules(repo, m.automatic === true);
         status = m.automatic ? "friends' finished work now goes into " + repo + " by itself" : "friends now ask you before anything goes into " + repo;
+        await reading;
+        await read();
+      } else if (m.type === "step" && m.repo === repo && data?.rules.mine) {
+        setStep(repo, m.on === true);
+        status = m.on ? "what you finish goes to the team by itself, and work you let in lands in your folder" : "your work goes to the team when you say so";
         await reading;
         await read();
       } else if (m.type === "live" && m.repo === repo) {

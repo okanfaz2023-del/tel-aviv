@@ -9,6 +9,7 @@ import { label, stateOf, states, readJob, unpack, describe, fingerprint, setStat
 import { git, unfinished, newest, ownWork } from "./git.mjs";
 import { getLatest } from "./work.mjs";
 import { keep, secure, settle, scriptsIn } from "./guard.mjs";
+import { giveLatest, held, hold, inStep, quiet, realNow, takeLatest } from "./step.mjs";
 import { abilities, missing, title } from "./tools.mjs";
 import { runJob, tidy } from "./runner.mjs";
 import { popup as realPopup } from "./popup.mjs";
@@ -45,6 +46,7 @@ export class Agent {
     this.closing = false;
     this.shared = {};
     this.changing = {};
+    this.stuck = {}; // a clash that was already looked at
     this.ahead = {}; // finished there, but still older in the team copy
     this.done = {}; // what an owner finished in their real project
     this.last = {}; // the file touched last in each project, so the team can see someone is on it
@@ -102,11 +104,25 @@ export class Agent {
     await keep(root, main);
     await settle(repo).catch((e) => log("settle", repo, e.message));
     await secure(root, repo).catch((e) => log("secure", repo, e.message));
-    // With nothing unfinished here, the folder simply follows the team. With work in
-    // progress it's left alone until that work is shared, so nothing moves mid-task.
-    if (!files.length && (await git(root, ["rev-parse", "HEAD"])) !== main) {
+    if (inStep(repo) === true)
+      try {
+        const now = await realNow(repo), sent = await giveLatest(root, repo, main, now), got = await takeLatest(repo, now);
+        if (sent) this.say("your team just got your latest: " + sent.title);
+        if (got) this.say("your folder just got " + got.files.length + (got.files.length === 1 ? " file" : " files") + " you let in");
+        // It went to the team, or is about to, so nobody has to be told to ask for it.
+        if (!held(repo).give) this.ahead[repo] = [];
+      } catch (e) { log("in step", repo, e.message); }
+    // The folder follows the team, also while there's unfinished work in it: that's kept and the team's
+    // changes are added to it. Only after a quiet moment, so nothing moves while a file is being written.
+    // If both changed the same lines, nothing moves, and whoever is working here combines them.
+    const spot = main + files.join() + this.last[repo]?.at;
+    const behind = (await git(root, ["rev-parse", "HEAD"])) !== main;
+    if (!files.length || !behind) hold(repo, "clash");
+    if (behind && (!files.length || (quiet(newest(root, files)) && this.stuck[repo] !== spot))) {
       const r = await getLatest(root).catch((e) => (e instanceof Problem ? void (/only on this computer/.test(e.message) && this.say(e.message)) : log("latest", repo, e.message)));
-      if (r?.updated?.length) this.say("your folder just got the team's latest. " + r.updated.length + (r.updated.length === 1 ? " file" : " files") + " changed");
+      this.stuck[repo] = r?.clash ? spot : "";
+      if (r) hold(repo, "clash", r.clash ? { files: r.files.map((f) => f.file), version: main } : undefined);
+      if (r?.updated?.length) this.say("your folder just got the team's latest" + (files.length ? ", added to your own work" : "") + ". " + r.updated.length + (r.updated.length === 1 ? " file" : " files") + " changed");
     }
     if (all.length || this.ahead[repo].length)
       for (const r of await busy(repo)) {
