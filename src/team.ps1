@@ -181,7 +181,12 @@ function Draw {
       $l = Line @(@('working on ', 'dim'), @($c.title, 'text'), @(('  ' + (Ago $c.at)), 'dim')) '16,1,0,0'; $l.ToolTip = 'Changes: ' + (@($c.areas) -join ', '); $ui.Left.Children.Add($l) | Out-Null
     }
     $ch = @($p.changing | Where-Object { $_ })
-    if ($ch.Count) { $l = Line @(, @($(if ($ch.Count -eq 1) { 'changing 1 file' } else { "changing $($ch.Count) files" }), 'soft')) '16,1,0,0'; $l.ToolTip = ($ch | Select-Object -First 20) -join "`n"; $ui.Left.Children.Add($l) | Out-Null }
+    if ($ch.Count) { $l = Line @(, @($(if ($ch.Count -eq 1) { 'changing 1 file' } else { "changing $($ch.Count) files" }), 'soft')) '16,1,0,0'; $l.ToolTip = ($ch | Select-Object -First 20) -join "`n"; $ui.Left.Children.Add($l) | Out-Null
+      $spots = @($p.places | Where-Object { $_ })
+      foreach ($q in ($spots | Select-Object -First 4)) { $l = Line @(@($q.at, 'text'), @(('  ' + $q.what), 'dim')) '32,1,0,0'; $ui.Left.Children.Add($l) | Out-Null }
+      if ($spots.Count -gt 4) { $ui.Left.Children.Add((Line @(, @("and $($spots.Count - 4) more $(if ($spots.Count -eq 5) { 'place' } else { 'places' })", 'dim')) '32,1,0,0')) | Out-Null }
+      if ($p.last) { $ui.Left.Children.Add((Line @(@('last touched ', 'dim'), @($p.last.file, $(if ($p.last.now) { 'green' } else { 'soft' })), @(('  ' + (Ago $p.last.at)), 'dim')) '32,1,0,0')) | Out-Null }
+    }
     if (@($p.working).Count -eq 0 -and -not $ch.Count -and $p.set_up) { $ui.Left.Children.Add((Line @(, @('not working on anything right now', 'dim')) '16,1,0,0')) | Out-Null }
   }
   $ui.Left.Children.Add((Head 'jobs' '0,24,0,4')) | Out-Null

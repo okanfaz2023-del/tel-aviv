@@ -1,7 +1,7 @@
 // Shows jobs, runs approved ones and reports back. It only runs while the Team window is open.
 import { createServer, connect } from "node:net";
 import { createHash } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { writeFileSync, lstatSync } from "node:fs";
 import { join } from "node:path";
 import { config, home, place, folder, readJson, writeJson, log, wait, Problem } from "./util.mjs";
 import * as gh from "./github.mjs";
@@ -45,6 +45,7 @@ export class Agent {
     this.closing = false;
     this.shared = {};
     this.changing = {};
+    this.last = {}; // the file touched last in each project, so the team can see someone is on it
     this.warned = new Set();
     this.since = new Date(Date.now() - 60000).toISOString();
   }
@@ -74,7 +75,7 @@ export class Agent {
             this.can = await abilities();
             this.looked = Date.now();
           }
-          await shareComputer(repo, this.can, this.changing[repo]);
+          await shareComputer(repo, this.can, this.changing[repo], this.last[repo]);
           this.shared[repo] = Date.now();
         }
       } catch (e) {
@@ -91,6 +92,8 @@ export class Agent {
     if (!main) return false;
     const files = await unfinished(root, main), before = this.changing[repo];
     this.changing[repo] = files;
+    const was = this.last[repo];
+    this.last[repo] = files.map((f) => ({ file: f, at: lstatSync(join(root, f), { throwIfNoEntry: false })?.mtimeMs || 0 })).sort((a, b) => b.at - a.at).filter((x) => x.at).map((x) => ({ file: x.file, at: new Date(x.at).toISOString() }))[0];
     await keep(root, main);
     await settle(repo).catch((e) => log("settle", repo, e.message));
     await secure(root, repo).catch((e) => log("secure", repo, e.message));
@@ -113,7 +116,9 @@ export class Agent {
           buttons: [{ text: "OK", value: "ok", main: true }],
         });
       }
-    return !before || before.join("\n") !== files.join("\n");
+    // Saving the same file again counts too, but is only passed on once every two minutes.
+    const again = this.last[repo]?.at !== was?.at && Date.now() - (this.shared[repo] || 0) > (process.env.TEL_AVIV_TEST_API ? 0 : 120000);
+    return !before || again || before.join("\n") !== files.join("\n");
   }
 
   // Tells the sender when something happens to a job they sent.

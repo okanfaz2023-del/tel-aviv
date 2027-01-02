@@ -98,9 +98,9 @@ export async function readComputers(repo) {
   }
   return all;
 }
-export async function shareComputer(repo, have, changing) {
+export async function shareComputer(repo, have, changing, last) {
   const login = await gh.me(), mine = (await readComputers(repo))[login.toLowerCase()];
-  const data = { name: config().name || "", seen: new Date().toISOString(), ...have, changing: changing || mine?.changing || [] };
+  const data = { name: config().name || "", seen: new Date().toISOString(), ...have, changing: changing || mine?.changing || [], last: changing ? last || undefined : mine?.last };
   const line = (ai) => "- " + aiTitle[ai] + ": " + (have[ai].ready ? "ready" : have[ai].problem) + (have[ai].tools.length ? " Connected tools: " + have[ai].tools.join(", ") : "");
   const body = "What " + (data.name || login) + "'s computer can do. Tel Aviv keeps this up to date.\n\n" + line("codex") + "\n" + line("claude") + "\n- Programs: " + (have.apps.join(", ") || "none found") + bullets("Unfinished changes here", data.changing.map(safe)) + pack("computer", data);
   if (mine) await gh.editIssue(repo, mine.number, { body });

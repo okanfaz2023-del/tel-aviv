@@ -6,6 +6,7 @@ import { label, unpack, stateOf, states, readComputers, overlap } from "./jobs.m
 import { rules, outside, scriptsIn } from "./guard.mjs";
 import { hasStudio } from "./studio.mjs";
 import { warning } from "./net.mjs";
+import { line } from "./scripts.mjs";
 
 const cache = new Map();
 async function once(key, get) {
@@ -14,6 +15,14 @@ async function once(key, get) {
 }
 const names = (files) => files.filter((f) => !f.startsWith(".tel-aviv/"));
 const count = (n, word) => n + " " + word + (n === 1 ? "" : "s");
+
+// Turns a long list of files into the few places they're in, biggest first: what someone is on, at a glance.
+export function places(files) {
+  const by = new Map();
+  for (const f of files) { const cut = f.lastIndexOf("/"), at = cut < 0 ? "" : f.slice(0, cut); by.set(at, [...(by.get(at) || []), f.slice(cut + 1)]); }
+  return [...by].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0])).map(([at, names]) => ({ at: line(at || "main folder", 60), what: names.length > 3 ? count(names.length, "file") : line(names.join(", "), 90), n: names.length }));
+}
+const recent = (at, minutes) => Date.now() - new Date(at || 0) < minutes * 60000;
 
 export async function teamData(repo) {
   const me = await gh.me();
@@ -73,6 +82,13 @@ export async function teamData(repo) {
       needs.push({ key, kind: "problem", state, at: c.seen, text: "You and " + nick(c.login) + " are changing the same " + (same.length === 1 ? "file" : "files"), detail: same.slice(0, 4).join(", ") + (same.length > 4 ? " and " + (same.length - 4) + " more" : "") + ". Nothing is lost. Ask them who should finish first.", say: "" });
   }
 
+  // Work nobody announced still shows up, from the files themselves.
+  for (const c of Object.values(computers)) {
+    const at = c.last?.at || c.seen, spots = places(c.changing || []);
+    if (c.login === me || !spots.length || !recent(at, 24 * 60)) continue;
+    add(at, c.login, (!c.last?.at ? "has unfinished work in " : recent(at, 15) ? "is changing " : "was changing ") + spots.slice(0, 2).map((p) => p.at + " (" + p.what + ")").join(" and ") + (spots.length > 2 ? ", and " + spots.slice(2).reduce((n, p) => n + p.n, 0) + " more" : ""));
+  }
+
   const owners = rule.owners.map(nick).join(" or ");
   for (const p of pulls) {
     const all = await once("pull" + p.number + p.head.sha, () => gh.pullFiles(repo, p.number)), files = all.filter((f) => f.status !== "removed").map((f) => f.filename);
@@ -106,7 +122,7 @@ export async function teamData(repo) {
     const c = computers[login.toLowerCase()];
     return {
       login, name: nick(login), me: login === me, set_up: !!c, online: !!c && Date.now() - new Date(c.seen) < 12 * 60000, seen: c?.seen || "",
-      can: c ? ["codex", "claude"].filter((ai) => c[ai]?.ready) : [], working: open.filter((o) => o.who === login), changing: c?.changing || [],
+      can: c ? ["codex", "claude"].filter((ai) => c[ai]?.ready) : [], working: open.filter((o) => o.who === login), changing: c?.changing || [], places: places(c?.changing || []), last: c?.last?.at ? { file: line(String(c.last.file).split("/").at(-1), 60), at: c.last.at, now: recent(c.last.at, 15) } : null,
     };
   }).sort((a, b) => b.me - a.me || b.working.length - a.working.length || b.online - a.online || a.name.localeCompare(b.name));
   const w = warning(rule.live);

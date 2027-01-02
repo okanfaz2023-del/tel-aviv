@@ -13,6 +13,11 @@ test("changes are noticed even if nobody said anything", async () => {
   put("jake99", "src/door.lua", "jake\ntwo\nthree\n");
   await agent("jake99", []);
   assert.deepEqual((await look("alice")).people.find((p) => p.login === "jake99").changing, ["src/door.lua"]);
+  // What he's on is in plain sight, even though he never said.
+  const seen = await look("alice"), him = seen.people.find((p) => p.login === "jake99");
+  assert.deepEqual(him.places, [{ at: "src", what: "door.lua", n: 1 }]); assert.equal(him.last.file, "door.lua"); assert.equal(him.last.now, true);
+  assert.ok(seen.feed.some((f) => f.text === "is changing src (door.lua)" && f.who === him.name), JSON.stringify(seen.feed));
+  assert.ok(!(await look("jake99")).feed.some((f) => /^(is|was) changing/.test(f.text)), "nobody is told about themselves");
   assert.match((await ask("alice", "claim", { title: "Door", areas: ["src/door.lua"] })).text, /Jake is changing src\/door.lua/);
   const c = await ask("alice", "claim", { title: "All code", areas: ["src"] });
   assert.deepEqual(c.leave_alone, [{ who: "Jake", files: ["src/door.lua"] }], JSON.stringify(c));
