@@ -1,12 +1,12 @@
 // Shows jobs, runs approved ones and reports back. It only runs while the Team window is open.
 import { createServer, connect } from "node:net";
 import { createHash } from "node:crypto";
-import { writeFileSync, lstatSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { config, home, place, folder, readJson, writeJson, log, wait, Problem } from "./util.mjs";
 import * as gh from "./github.mjs";
 import { label, stateOf, states, readJob, unpack, describe, fingerprint, setState, resultBody, shareComputer, busy, overlap } from "./jobs.mjs";
-import { git, unfinished } from "./git.mjs";
+import { git, unfinished, newest, ownWork } from "./git.mjs";
 import { getLatest } from "./work.mjs";
 import { keep, secure, settle, scriptsIn } from "./guard.mjs";
 import { abilities, missing, title } from "./tools.mjs";
@@ -45,6 +45,8 @@ export class Agent {
     this.closing = false;
     this.shared = {};
     this.changing = {};
+    this.ahead = {}; // finished there, but still older in the team copy
+    this.done = {}; // what an owner finished in their real project
     this.last = {}; // the file touched last in each project, so the team can see someone is on it
     this.warned = new Set();
     this.since = new Date(Date.now() - 60000).toISOString();
@@ -75,7 +77,7 @@ export class Agent {
             this.can = await abilities();
             this.looked = Date.now();
           }
-          await shareComputer(repo, this.can, this.changing[repo], this.last[repo]);
+          await shareComputer(repo, this.can, this.changing[repo], this.last[repo], this.done[repo], this.ahead[repo]);
           this.shared[repo] = Date.now();
         }
       } catch (e) {
@@ -91,9 +93,12 @@ export class Agent {
     const root = config().projects[repo].folder, main = (await gh.recent(repo, "commits", ""))[0]?.sha;
     if (!main) return false;
     const files = await unfinished(root, main), before = this.changing[repo];
-    this.changing[repo] = files;
-    const was = this.last[repo];
-    this.last[repo] = files.map((f) => ({ file: f, at: lstatSync(join(root, f), { throwIfNoEntry: false })?.mtimeMs || 0 })).sort((a, b) => b.at - a.at).filter((x) => x.at).map((x) => ({ file: x.file, at: new Date(x.at).toISOString() }))[0];
+    const own = await ownWork(repo, main).catch((e) => log("own work", repo, e.message)), all = [...new Set([...files, ...(own?.files || [])])].sort();
+    this.changing[repo] = all;
+    const was = this.last[repo], did = this.done[repo], led = this.ahead[repo];
+    this.ahead[repo] = own?.ahead || [];
+    this.done[repo] = own?.done || [];
+    this.last[repo] = [newest(root, files), own?.last].filter(Boolean).sort((a, b) => b.at.localeCompare(a.at))[0];
     await keep(root, main);
     await settle(repo).catch((e) => log("settle", repo, e.message));
     await secure(root, repo).catch((e) => log("secure", repo, e.message));
@@ -103,22 +108,26 @@ export class Agent {
       const r = await getLatest(root).catch((e) => (e instanceof Problem ? void (/only on this computer/.test(e.message) && this.say(e.message)) : log("latest", repo, e.message)));
       if (r?.updated?.length) this.say("your folder just got the team's latest. " + r.updated.length + (r.updated.length === 1 ? " file" : " files") + " changed");
     }
-    if (files.length)
+    if (all.length || this.ahead[repo].length)
       for (const r of await busy(repo)) {
         if (r.quiet || r.who.toLowerCase() === me || r.from?.toLowerCase() === me) continue;
-        const same = overlap(files, r.areas, true).filter((f) => !this.warned.has(r.who + f));
+        const key = (f) => (r.kind === "newer" ? "newer " : "") + r.who + f, ours = r.kind === "unfinished" ? this.ahead[repo] : [];
+        const same = overlap([...all, ...ours], r.areas, true).filter((f) => !this.warned.has(key(f)));
         if (!same.length) continue;
-        same.forEach((f) => this.warned.add(r.who + f));
-        const who = r.name || r.who;
+        same.forEach((f) => this.warned.add(key(f)));
+        const who = r.name || r.who, done = same.every((f) => ours.includes(f));
+        const [title, why] = r.kind === "newer" ? [who + " already changed " + (same.length === 1 ? "a file" : "files") + " you're on", "Theirs is finished, but it isn't in the team copy yet. Nothing is lost. Ask them to share it. Then tell your Claude or Codex to get the latest and combine it with yours."]
+          : done ? ["You and " + who + " both changed the same " + (same.length === 1 ? "file" : "files"), "Yours is finished, but it isn't in the team copy yet, so " + who + " is on an older version. Nothing is lost. Share your latest with the team, then they can combine the two."]
+          : [r.kind === "unfinished" ? "You and " + who + " are changing the same file" : "You're changing something " + who + " is working on", "Nothing is lost. Ask them who should finish it first. If you both carry on, Tel Aviv stops before anyone's work is replaced."];
         this.popup({
-          from: "heads up", title: r.kind === "unfinished" ? "You and " + who + " are changing the same file" : "You're changing something " + who + " is working on",
-          body: same.slice(0, 5).join("\n") + (same.length > 5 ? "\nand " + (same.length - 5) + " more" : "") + "\n\nNothing is lost. Ask them who should finish it first. If you both carry on, Tel Aviv stops before anyone's work is replaced.",
+          from: "heads up", title,
+          body: same.slice(0, 5).join("\n") + (same.length > 5 ? "\nand " + (same.length - 5) + " more" : "") + "\n\n" + why,
           buttons: [{ text: "OK", value: "ok", main: true }],
         });
       }
     // Saving the same file again counts too, but is only passed on once every two minutes.
     const again = this.last[repo]?.at !== was?.at && Date.now() - (this.shared[repo] || 0) > (process.env.TEL_AVIV_TEST_API ? 0 : 120000);
-    return !before || again || before.join("\n") !== files.join("\n");
+    return !before || again || did?.[0]?.at !== this.done[repo][0]?.at || (led || []).join("\n") !== this.ahead[repo].join("\n") || before.join("\n") !== all.join("\n");
   }
 
   // Tells the sender when something happens to a job they sent.

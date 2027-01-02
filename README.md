@@ -135,7 +135,7 @@ It disconnects Claude and Codex and takes off the program and the icon. Your pro
 - A job runs on the other person's computer and account, with their normal tools. Nothing runs until they click Run.
 - If their computer is missing a tool, the job isn't sent, and you're told what to fix.
 - Jobs, claims and results live in the private GitHub project. Anyone with access to it can read them.
-- Each computer shares the names of its connected tools and a few known programs with the team. Your team also sees what you're working on and the names of the project files you're changing. Nothing else about your computer or chat is shared unless you send it in a job.
+- Each computer shares the names of its connected tools and a few known programs with the team. Your team also sees what you're working on and the names of the project files you're changing. If you own the project and work in your main folder, that counts too: they see the names of the files and the titles of what you finished, never what's inside. Nothing else about your computer or chat is shared unless you send it in a job.
 - Tel Aviv never sees or saves a Claude or Codex login. GitHub's sign-in stays in Git's own storage.
 
 - Anyone you invite can read everything in the team copy, including its older versions, and could keep it. Only invite people you trust with the project.

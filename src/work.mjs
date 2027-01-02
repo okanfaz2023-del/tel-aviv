@@ -169,7 +169,7 @@ export async function shareWork(path, { title, summary, add_to_main = true, leav
   const bad = await checkOutgoing(root, main, commit);
   need(!bad.length, "Not shared, because these files shouldn't go to GitHub: " + bad.join("; ") + ". Remove them or list them in leave_out.");
   const others = (await busy(repo)).filter((r) => r.who !== me && r.from !== me);
-  const stepping = others.filter((r) => !r.quiet && overlap(files, r.areas, true).length), owned = stepping.filter((r) => r.kind !== "unfinished");
+  const stepping = others.filter((r) => !r.quiet && overlap(files, r.areas, true).length), owned = stepping.filter((r) => !["unfinished", "newer"].includes(r.kind));
   need(!add_to_main || !owned.length, "Not added to the project. " + owned.map((r) => r.who + " is working on " + r.areas.map(called).join(", ")).join("; ") + ". Share it without adding it, or wait for them.");
   // Work shared earlier that is part of this one doesn't need to wait on its own any more.
   const tree = await git(root, ["rev-parse", commit + "^{tree}"]), inside = [];

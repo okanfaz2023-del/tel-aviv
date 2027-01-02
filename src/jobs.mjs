@@ -98,9 +98,9 @@ export async function readComputers(repo) {
   }
   return all;
 }
-export async function shareComputer(repo, have, changing, last) {
+export async function shareComputer(repo, have, changing, last, done, ahead) {
   const login = await gh.me(), mine = (await readComputers(repo))[login.toLowerCase()];
-  const data = { name: config().name || "", seen: new Date().toISOString(), ...have, changing: changing || mine?.changing || [], last: changing ? last || undefined : mine?.last };
+  const data = { name: config().name || "", seen: new Date().toISOString(), ...have, changing: changing || mine?.changing || [], last: changing ? last || undefined : mine?.last, done: done?.length ? done : changing ? undefined : mine?.done, ahead: ahead?.length ? ahead : changing ? undefined : mine?.ahead };
   const line = (ai) => "- " + aiTitle[ai] + ": " + (have[ai].ready ? "ready" : have[ai].problem) + (have[ai].tools.length ? " Connected tools: " + have[ai].tools.join(", ") : "");
   const body = "What " + (data.name || login) + "'s computer can do. Tel Aviv keeps this up to date.\n\n" + line("codex") + "\n" + line("claude") + "\n- Programs: " + (have.apps.join(", ") || "none found") + bullets("Unfinished changes here", data.changing.map(safe)) + pack("computer", data);
   if (mine) await gh.editIssue(repo, mine.number, { body });
@@ -159,8 +159,10 @@ export async function busy(repo) {
   // Someone who started a part and then vanished doesn't block it forever.
   for (const r of rows) r.quiet = Math.min(days(r.since), days(computers[r.who.toLowerCase()]?.seen)) > 2;
   // What people are really changing, noticed by their Team window even if nobody said so.
-  for (const c of Object.values(computers))
+  for (const c of Object.values(computers)) {
     if (c.changing?.length && days(c.seen) < 7) rows.push({ kind: "unfinished", who: c.login, name: c.name, title: "unfinished changes", areas: c.changing, since: c.seen });
+    if (c.ahead?.length) rows.push({ kind: "newer", who: c.login, name: c.name, title: "finished, but not in the team copy yet", areas: c.ahead, since: c.seen });
+  }
   for (const i of jobs) {
     const job = unpack("job", i.body);
     if (job && ["waiting", "setup", "running"].includes(stateOf(i.labels)))
@@ -168,7 +170,7 @@ export async function busy(repo) {
   }
   return rows;
 }
-const clash = (rows, areas, mine) => rows.filter((r) => r.kind !== "unfinished" && !r.quiet && !mine(r) && overlap(areas, r.areas).length);
+const clash = (rows, areas, mine) => rows.filter((r) => !["unfinished", "newer"].includes(r.kind) && !r.quiet && !mine(r) && overlap(areas, r.areas).length);
 // Files inside these parts that someone else is halfway through changing.
 function halfway(rows, areas, mine) {
   const found = rows.filter((r) => r.kind === "unfinished" && !mine(r)).map((r) => ({ who: r.name || r.who, files: overlap(r.areas, areas, true) })).filter((r) => r.files.length);
@@ -186,7 +188,7 @@ export async function claim(path, { title, areas }) {
   const mine = (r) => r.who === who || r.from === who;
   const rows = await busy(repo), taken = clash(rows, data.areas, mine);
   need(!taken.length, "Someone is already on that. " + clashText(taken) + ". Nothing was claimed.");
-  const careful = halfway(rows, data.areas, mine), old = rows.filter((r) => r.quiet && !mine(r) && overlap(data.areas, r.areas).length);
+  const careful = halfway(rows, data.areas, mine), ahead = rows.filter((r) => r.kind === "newer" && !mine(r)).map((r) => ({ who: r.name || r.who, files: overlap(r.areas, data.areas, true) })).filter((r) => r.files.length), old = rows.filter((r) => r.quiet && !mine(r) && overlap(data.areas, r.areas).length);
   const i = await gh.addIssue(repo, {
     title: "[Working on] " + data.title, labels: [label.claim], assignees: [who],
     body: who + " is working on this." + bullets("Parts of the project", data.areas.map(safe)) + pack("claim", data),
@@ -200,6 +202,7 @@ export async function claim(path, { title, areas }) {
   return {
     number: i.number, ...data,
     leave_alone: careful.length ? careful : undefined,
+    newer_elsewhere: ahead.length ? { files: ahead, tell_the_user: "They already finished a newer version of these, and it isn't in the team copy yet. Ask them to share it before changing these files." } : undefined,
     note: old.length ? clashText(old) + ", but hasn't been around for over two days, so it was not treated as taken. Mention this to the user." : undefined,
   };
 }

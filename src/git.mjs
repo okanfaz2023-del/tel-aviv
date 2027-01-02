@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
-import { rmSync, lstatSync } from "node:fs";
-import { join, isAbsolute, basename } from "node:path";
+import { rmSync, lstatSync, readdirSync, readFileSync } from "node:fs";
+import { join, isAbsolute, basename, dirname } from "node:path";
 import { stat } from "node:fs/promises";
 import { Problem, need, newId, folder, config } from "./util.mjs";
 import { secretName, secretText, maxFile } from "./safety.mjs";
@@ -144,6 +144,47 @@ export async function unfinished(root, main) {
   const hashes = here.length ? (await git(root, ["hash-object", "--stdin-paths"], { input: here.join("\n") + "\n" })).split("\n") : [];
   const mine = new Map(here.map((n, i) => [n, hashes[i]]));
   return names.filter((n) => mine.get(n) !== theirs.get(n));
+}
+
+// The file touched last, so a person's line can say what they're on.
+export const newest = (root, files) =>
+  files.map((f) => ({ file: f, at: lstatSync(join(root, f), { throwIfNoEntry: false })?.mtimeMs || 0 })).filter((x) => x.at).sort((a, b) => b.at - a.at).map((x) => ({ file: x.file, at: new Date(x.at).toISOString() }))[0];
+
+// An owner often works in the folder of their real project, while the team copy is a folder next to it.
+// This finds what they're changing there, so the team sees them working like everyone else. It only
+// reads. The team gets the names of the files and the titles of finished work, never what's in them.
+export async function ownWork(repo, main) {
+  const real = Object.entries(config().vault || {}).find(([, t]) => t === repo)?.[0], team = config().projects?.[repo]?.folder;
+  if (!real || !team || (await originOf(team)) === real) return null;
+  const near = dirname(team), seen = [];
+  for (const d of readdirSync(near, { withFileTypes: true })) {
+    if (!d.isDirectory()) continue;
+    try {
+      const url = /\[remote "origin"\][^[]*?\burl *= *([^\r\n]+)/.exec(readFileSync(join(near, d.name, ".git", "config"), "utf8"))?.[1].trim();
+      if (repoName(url?.replaceAll("\\\\", "\\")) === real) seen.push({ root: join(near, d.name), at: lstatSync(join(near, d.name, ".git", "index")).mtimeMs });
+    } catch {}
+  }
+  const root = seen.sort((a, b) => b.at - a.at)[0]?.root;
+  if (!root) return null;
+  const now = await git(root, ["--no-optional-locks", "status", "--porcelain", "--no-renames", "-uall", "-z"], { raw: true });
+  const files = list(now.text).map((x) => x.slice(3)).sort().slice(0, 200);
+  // Finished work goes straight into the real project, so it's listed by its title. Only their own.
+  const who = await git(root, ["config", "user.email"]).catch(() => "");
+  const log = who ? await git(root, ["log", "HEAD", "--no-merges", "--since=24.hours", "-n", "10", "--fixed-strings", "--author=<" + who + ">", "--format=%cI %s"]).catch(() => "") : "";
+  const done = log.split("\n").filter(Boolean).map((l) => ({ at: new Date(l.slice(0, l.indexOf(" "))).toISOString(), title: l.slice(l.indexOf(" ") + 1, 200) })).filter((d) => !secretText(d.title));
+  return { files, last: newest(root, files), done, ahead: (await newer(root, team, main)).filter((f) => !files.includes(f)) };
+}
+// Files the owner finished in the real project while the team copy still has an older version. Someone
+// changing one of those is heading for a clash, even though the owner's own work is done. Only files
+// the team already has are named, so nothing that's only in the real project is given away.
+async function newer(root, team, main) {
+  const files = async (at, ref) => new Map(list(await git(at, ["ls-tree", "-r", "-z", ref])).map((x) => [x.slice(x.indexOf("\t") + 1), x.split(/[ \t]/)[2]]));
+  const [here, theirs] = await Promise.all([files(root, "HEAD"), files(team, main)]);
+  const other = [...here].filter(([f, id]) => theirs.has(f) && theirs.get(f) !== id).map(([f]) => f).slice(0, 200);
+  if (!other.length) return [];
+  // A version the team had before means the owner's folder is the one that's behind.
+  const old = await git(team, ["log", main, "--format=", "--raw", "--no-abbrev", "--no-renames", "-m", "--", ...other.map((f) => ":(literal,top)" + f)]);
+  return other.filter((f) => !old.includes(here.get(f)));
 }
 
 // The team's version, except that some files are taken from the person's version.

@@ -174,7 +174,9 @@ function Draw {
   $ui.Left.Children.Add((Head 'team')) | Out-Null
   foreach ($p in @($s.people)) {
     $mark = if ($p.online) { @(([string][char]0x25CF + ' '), 'green') } else { @(([string][char]0x25CB + ' '), 'dim') }
-    $has = @($p.can | ForEach-Object { if ($_ -eq 'codex') { 'Codex' } else { 'Claude' } }) -join ' and '
+    $has = @($p.has | Where-Object { $_ } | ForEach-Object { if ($_ -eq 'codex') { 'Codex' } else { 'Claude' } }) -join ' and '
+    $runs = @($p.can | Where-Object { $_ })
+    if ($runs.Count -eq 1 -and @($p.has).Count -gt 1) { $has += $(if ($runs[0] -eq 'codex') { '. jobs go to Codex' } else { '. jobs go to Claude' }) }
     $side = if (-not $p.set_up) { "  hasn't installed Tel Aviv yet" } elseif (-not $p.online) { '  away, last here ' + (Ago $p.seen) } elseif ($has) { '  has ' + $has } else { '' }
     $ui.Left.Children.Add((Line @($mark, @($p.name, 'text', $true), @($side, 'dim')) '0,6,0,0')) | Out-Null
     foreach ($c in @($p.working)) {
@@ -187,7 +189,8 @@ function Draw {
       if ($spots.Count -gt 4) { $ui.Left.Children.Add((Line @(, @("and $($spots.Count - 4) more $(if ($spots.Count -eq 5) { 'place' } else { 'places' })", 'dim')) '32,1,0,0')) | Out-Null }
       if ($p.last) { $ui.Left.Children.Add((Line @(@('last touched ', 'dim'), @($p.last.file, $(if ($p.last.now) { 'green' } else { 'soft' })), @(('  ' + (Ago $p.last.at)), 'dim')) '32,1,0,0')) | Out-Null }
     }
-    if (@($p.working).Count -eq 0 -and -not $ch.Count -and $p.set_up) { $ui.Left.Children.Add((Line @(, @('not working on anything right now', 'dim')) '16,1,0,0')) | Out-Null }
+    if ($p.done) { $ui.Left.Children.Add((Line @(@('finished ', 'dim'), @($p.done.title, 'soft'), @(('  ' + (Ago $p.done.at)), 'dim')) '16,1,0,0')) | Out-Null }
+    if (@($p.working).Count -eq 0 -and -not $ch.Count -and -not $p.done -and $p.set_up) { $ui.Left.Children.Add((Line @(, @('not working on anything right now', 'dim')) '16,1,0,0')) | Out-Null }
   }
   $ui.Left.Children.Add((Head 'jobs' '0,24,0,4')) | Out-Null
   # Jobs waiting for this person are already at the top.

@@ -75,12 +75,25 @@ export async function teamData(repo) {
   }
 
   // Two people on the same file: both of them see it here.
-  const mine = computers[me.toLowerCase()]?.changing || [];
+  // Finished work the team copy doesn't have yet still clashes with someone changing the old version.
+  const mine = computers[me.toLowerCase()]?.changing || [], ahead = computers[me.toLowerCase()]?.ahead || [];
   for (const c of Object.values(computers)) {
-    const same = c.login === me || Date.now() - new Date(c.seen) > 7 * 86400000 ? [] : overlap(mine, c.changing || [], true), key = repo + "~" + c.login, state = same.join("|");
+    if (c.login === me) continue;
+    const late = Date.now() - new Date(c.seen) > 7 * 86400000 ? [] : overlap(ahead, c.changing || [], true), early = overlap(mine, c.ahead || [], true), them = nick(c.login);
+    for (const [files, tag, text, why, say] of [
+      [late, "late", "You and " + them + " both changed the same ", "Yours is finished, but the team copy doesn't have it yet, so " + them + " is on an older version. Share your latest, then they can combine the two.", "Share my latest finished version with the team through Tel Aviv. " + them + " is changing " + late.slice(0, 4).join(", ") + " and needs my version to combine it with."],
+      [early, "early", them + " already changed the same ", "Theirs is finished, but isn't in the team copy yet. Nothing is lost. Ask them to share it, then get the latest and combine it with yours.", ""],
+    ])
+      if (files.length && hidden[repo + "~" + c.login + tag] !== files.join("|"))
+        needs.push({ key: repo + "~" + c.login + tag, kind: "problem", state: files.join("|"), at: c.seen, text: text + (files.length === 1 ? "file" : "files"), detail: files.slice(0, 4).join(", ") + (files.length > 4 ? " and " + (files.length - 4) + " more" : "") + ". " + why, say });
+    const same = Date.now() - new Date(c.seen) > 7 * 86400000 ? [] : overlap(mine, c.changing || [], true), key = repo + "~" + c.login, state = same.join("|");
     if (same.length && hidden[key] !== state)
       needs.push({ key, kind: "problem", state, at: c.seen, text: "You and " + nick(c.login) + " are changing the same " + (same.length === 1 ? "file" : "files"), detail: same.slice(0, 4).join(", ") + (same.length > 4 ? " and " + (same.length - 4) + " more" : "") + ". Nothing is lost. Ask them who should finish first.", say: "" });
   }
+
+  // What an owner finished in their real project, which the team copy may not have yet.
+  const finished = (c) => (Array.isArray(c?.done) ? c.done : []).filter((d) => d?.at && recent(d.at, 24 * 60)).slice(0, 10).map((d) => ({ at: d.at, title: line(d.title, 120) }));
+  for (const c of Object.values(computers)) for (const d of finished(c)) add(d.at, c.login, "finished in the main project: " + d.title);
 
   // Work nobody announced still shows up, from the files themselves.
   for (const c of Object.values(computers)) {
@@ -122,7 +135,8 @@ export async function teamData(repo) {
     const c = computers[login.toLowerCase()];
     return {
       login, name: nick(login), me: login === me, set_up: !!c, online: !!c && Date.now() - new Date(c.seen) < 12 * 60000, seen: c?.seen || "",
-      can: c ? ["codex", "claude"].filter((ai) => c[ai]?.ready) : [], working: open.filter((o) => o.who === login), changing: c?.changing || [], places: places(c?.changing || []), last: c?.last?.at ? { file: line(String(c.last.file).split("/").at(-1), 60), at: c.last.at, now: recent(c.last.at, 15) } : null,
+      // Having one and it being able to run a friend's job aren't the same: that part has its own sign-in.
+      can: c ? ["codex", "claude"].filter((ai) => c[ai]?.ready) : [], has: c ? ["claude", "codex"].filter((ai) => c[ai] && !/isn't installed/.test(c[ai].problem || "")) : [], done: finished(c)[0] || null, working: open.filter((o) => o.who === login), changing: c?.changing || [], places: places(c?.changing || []), last: c?.last?.at ? { file: line(String(c.last.file).split("/").at(-1), 60), at: c.last.at, now: recent(c.last.at, 15) } : null,
     };
   }).sort((a, b) => b.me - a.me || b.working.length - a.working.length || b.online - a.online || a.name.localeCompare(b.name));
   const w = warning(rule.live);
